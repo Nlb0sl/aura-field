@@ -71,6 +71,11 @@ void AnalyzerEngine::setSensitivity (float sensitivity)
     analysisSensitivity = juce::jlimit (0.5f, 2.5f, sensitivity);
 }
 
+void AnalyzerEngine::setManualTargetZone (int zoneIndex)
+{
+    manualTargetZone = (zoneIndex >= 0 && zoneIndex <= 3) ? zoneIndex : -1;
+}
+
 void AnalyzerEngine::processAudio (const juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midiIn)
 {
     // Track incoming DAW MIDI sidechain notes
@@ -394,17 +399,49 @@ void AnalyzerEngine::updatePocketScoring (const std::array<float, 4>& midEnergie
         }
     }
 
-    PocketRecommendation rec;
-    rec.zone = static_cast<PocketZone> (worstZone);
-    rec.deficit = maxDeficit;
-
     bool needsSustainNow = true;
     {
         const juce::SpinLock::ScopedLockType lock (snapshotLock);
         needsSustainNow = latestSnapshot.needsSustain;
     }
 
-    switch (rec.zone)
+    // Collect all deficient spots (multi-pocket support), sorted by deficit descending
+    std::vector<PocketRecommendation> spots;
+    constexpr float kSpotThreshold = 0.20f;
+    for (int i = 0; i < 4; ++i)
+    {
+        if (deficits[static_cast<size_t> (i)] >= kSpotThreshold)
+            spots.push_back (buildPocketRecommendation (static_cast<PocketZone> (i), deficits[static_cast<size_t> (i)], needsSustainNow));
+    }
+
+    if (spots.empty())
+        spots.push_back (buildPocketRecommendation (static_cast<PocketZone> (worstZone), maxDeficit, needsSustainNow));
+
+    std::sort (spots.begin(), spots.end(), [] (const PocketRecommendation& a, const PocketRecommendation& b)
+    {
+        return a.deficit > b.deficit;
+    });
+
+    const int activeZoneIdx = (manualTargetZone >= 0 && manualTargetZone <= 3) ? manualTargetZone : worstZone;
+    const auto primaryPocket = buildPocketRecommendation (static_cast<PocketZone> (activeZoneIdx),
+                                                          deficits[static_cast<size_t> (activeZoneIdx)],
+                                                          needsSustainNow);
+
+    const juce::SpinLock::ScopedLockType lock (snapshotLock);
+    latestSnapshot.bandEnergy = smoothedBands;
+    latestSnapshot.bandDeficit = deficits;
+    latestSnapshot.missingPocket = primaryPocket;
+    latestSnapshot.activePockets = std::move (spots);
+    latestSnapshot.selectedTargetZone = manualTargetZone;
+}
+
+PocketRecommendation AnalyzerEngine::buildPocketRecommendation (PocketZone zone, float deficit, bool needsSustainNow)
+{
+    PocketRecommendation rec;
+    rec.zone = zone;
+    rec.deficit = deficit;
+
+    switch (zone)
     {
         case PocketZone::SubFoundation:
             rec.zoneName = "Sub Foundation";
@@ -414,8 +451,8 @@ void AnalyzerEngine::updatePocketScoring (const std::array<float, 4>& midEnergie
             rec.highHz = 95.0f;
             rec.midiMinNote = 28; // E1
             rec.midiMaxNote = 43; // G2
-            rec.centerX = 0.22f;
-            rec.centerY = 0.72f;
+            rec.centerX = 0.21f;
+            rec.centerY = 0.62f;
             break;
 
         case PocketZone::WarmthBody:
@@ -426,8 +463,8 @@ void AnalyzerEngine::updatePocketScoring (const std::array<float, 4>& midEnergie
             rec.highHz = 500.0f;
             rec.midiMinNote = 48; // C3
             rec.midiMaxNote = 60; // C4
-            rec.centerX = 0.42f;
-            rec.centerY = 0.56f;
+            rec.centerX = 0.41f;
+            rec.centerY = 0.48f;
             break;
 
         case PocketZone::PresenceLead:
@@ -438,8 +475,8 @@ void AnalyzerEngine::updatePocketScoring (const std::array<float, 4>& midEnergie
             rec.highHz = 4000.0f;
             rec.midiMinNote = 60; // C4
             rec.midiMaxNote = 76; // E5
-            rec.centerX = 0.64f;
-            rec.centerY = 0.42f;
+            rec.centerX = 0.62f;
+            rec.centerY = 0.39f;
             break;
 
         case PocketZone::AirShimmer:
@@ -451,14 +488,11 @@ void AnalyzerEngine::updatePocketScoring (const std::array<float, 4>& midEnergie
             rec.midiMinNote = 72; // C5
             rec.midiMaxNote = 88; // E6
             rec.centerX = 0.80f;
-            rec.centerY = 0.28f;
+            rec.centerY = 0.30f;
             break;
     }
 
-    const juce::SpinLock::ScopedLockType lock (snapshotLock);
-    latestSnapshot.bandEnergy = smoothedBands;
-    latestSnapshot.bandDeficit = deficits;
-    latestSnapshot.missingPocket = rec;
+    return rec;
 }
 
 std::array<float, 4> AnalyzerEngine::getGenreTargets (GenreProfile profile)

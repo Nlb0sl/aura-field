@@ -50,6 +50,8 @@ struct AnalysisSnapshot
     bool needsSustain = true; // true -> Pad/Strings/Drone, false -> Pluck/Perc/Arp
 
     PocketRecommendation missingPocket;
+    std::vector<PocketRecommendation> activePockets; // All deficient pockets sorted by severity
+    int selectedTargetZone = -1; // -1 = Auto (highest deficit), 0..3 = pinned zone
 
     int chordRoot = 0;            // 0..11 (C..B)
     juce::String chordName { "Cm7" };
@@ -82,6 +84,7 @@ public:
 
     void setGenreProfile (GenreProfile profile);
     void setSensitivity (float sensitivity); // 0.5 .. 2.0
+    void setManualTargetZone (int zoneIndex); // -1 = Auto, 0..3 = specific zone
 
     /** Feed stereo audio & optional DAW MIDI sidechain notes from processBlock. */
     void processAudio (const juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midiIn);
@@ -95,11 +98,13 @@ private:
                               const std::array<float, 4>& sideEnergies);
 
     static std::array<float, 4> getGenreTargets (GenreProfile profile);
+    static PocketRecommendation buildPocketRecommendation (PocketZone zone, float deficit, bool needsSustain);
     static juce::String noteNumberToName (int pitchClass);
 
     double currentSampleRate = 44100.0;
     GenreProfile currentGenre = GenreProfile::Electronic;
     float analysisSensitivity = 1.0f;
+    int manualTargetZone = -1;
 
     juce::dsp::FFT fft { kFftOrder };
     juce::dsp::WindowingFunction<float> window { kFftSize, juce::dsp::WindowingFunction<float>::hann };

@@ -57,6 +57,7 @@ private:
     std::atomic<float>* mixParam = nullptr;
     std::atomic<float>* duckingParam = nullptr;
     std::atomic<float>* sensitivityParam = nullptr;
+    std::atomic<float>* targetZoneParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AuraFieldAudioProcessor)
 };

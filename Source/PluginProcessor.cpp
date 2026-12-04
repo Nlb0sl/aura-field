@@ -12,6 +12,7 @@ AuraFieldAudioProcessor::AuraFieldAudioProcessor()
     mixParam         = apvts.getRawParameterValue ("mix");
     duckingParam     = apvts.getRawParameterValue ("ducking");
     sensitivityParam = apvts.getRawParameterValue ("sensitivity");
+    targetZoneParam  = apvts.getRawParameterValue ("targetZone");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout AuraFieldAudioProcessor::createParameterLayout()
@@ -46,6 +47,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout AuraFieldAudioProcessor::cre
         "Pocket Sensitivity",
         juce::NormalisableRange<float> (0.5f, 2.0f, 0.01f),
         1.0f));
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "targetZone", 1 },
+        "Target Zone",
+        juce::StringArray { "Auto", "Sub Foundation", "Warmth & Body", "Presence & Lead", "Air & Shimmer" },
+        0));
 
     return { params.begin(), params.end() };
 }
@@ -90,6 +97,7 @@ void AuraFieldAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const int genreIndex = static_cast<int> (genreParam->load());
     analyzer.setGenreProfile (static_cast<aurafield::GenreProfile> (juce::jlimit (0, 4, genreIndex)));
     analyzer.setSensitivity (sensitivityParam->load());
+    analyzer.setManualTargetZone (static_cast<int> (targetZoneParam->load()) - 1);
 
     // Keep an untouched dry copy for analysis and dynamic ducking
     const int numSamples = buffer.getNumSamples();

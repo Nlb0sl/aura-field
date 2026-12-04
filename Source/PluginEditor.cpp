@@ -148,15 +148,26 @@ juce::var AuraFieldAudioProcessorEditor::buildStatePayload() const
     root->setProperty ("bandEnergy", energyArr);
     root->setProperty ("bandDeficit", deficitArr);
 
-    auto* pocketObj = new juce::DynamicObject();
-    pocketObj->setProperty ("zone", static_cast<int> (snapshot.missingPocket.zone));
-    pocketObj->setProperty ("zoneName", snapshot.missingPocket.zoneName);
-    pocketObj->setProperty ("freqRange", snapshot.missingPocket.freqRangeLabel);
-    pocketObj->setProperty ("preferredTag", snapshot.missingPocket.preferredTag);
-    pocketObj->setProperty ("deficit", snapshot.missingPocket.deficit);
-    pocketObj->setProperty ("x", snapshot.missingPocket.centerX);
-    pocketObj->setProperty ("y", snapshot.missingPocket.centerY);
-    root->setProperty ("missingPocket", juce::var (pocketObj));
+    auto makePocketVar = [] (const aurafield::PocketRecommendation& p, bool isPrimary) -> juce::var
+    {
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("zone", static_cast<int> (p.zone));
+        obj->setProperty ("zoneName", p.zoneName);
+        obj->setProperty ("freqRange", p.freqRangeLabel);
+        obj->setProperty ("preferredTag", p.preferredTag);
+        obj->setProperty ("deficit", p.deficit);
+        obj->setProperty ("x", p.centerX);
+        obj->setProperty ("y", p.centerY);
+        obj->setProperty ("isPrimary", isPrimary);
+        return juce::var (obj);
+    };
+
+    root->setProperty ("missingPocket", makePocketVar (snapshot.missingPocket, true));
+
+    juce::Array<juce::var> pocketsArr;
+    for (const auto& p : snapshot.activePockets)
+        pocketsArr.add (makePocketVar (p, p.zone == snapshot.missingPocket.zone));
+    root->setProperty ("missingPockets", pocketsArr);
 
     auto* chordObj = new juce::DynamicObject();
     chordObj->setProperty ("name", snapshot.chordName);
@@ -170,6 +181,7 @@ juce::var AuraFieldAudioProcessorEditor::buildStatePayload() const
     paramsObj->setProperty ("mix", *apvts.getRawParameterValue ("mix"));
     paramsObj->setProperty ("ducking", *apvts.getRawParameterValue ("ducking"));
     paramsObj->setProperty ("sensitivity", *apvts.getRawParameterValue ("sensitivity"));
+    paramsObj->setProperty ("targetZone", static_cast<int> (*apvts.getRawParameterValue ("targetZone")));
     root->setProperty ("params", juce::var (paramsObj));
 
     auto* hostObj = new juce::DynamicObject();

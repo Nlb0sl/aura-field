@@ -1,18 +1,21 @@
 /**
- * AURA FIELD — WebGL Fluid Shader Engine (MIT)
- * Inspired by PavelDoGreat/WebGL-Fluid-Simulation, extended with
- * 4-zone spectral emitters and a Dark Gravity Vortex sink shader
- * for visualizing missing frequency pockets.
+ * AURA FIELD — Multi-Vortex WebGL Fluid Shader Engine (MIT)
+ * Supports up to 4 simultaneous Dark Gravity Vortices driven by
+ * multi-pocket acoustic deficits, plus modern filmic aurora color grading.
  */
 (function (global) {
   'use strict';
 
+  const MAX_VORTICES = 4;
+
   class AuraFluidEngine {
     constructor(canvas) {
       this.canvas = canvas;
-      this.vortex = { x: 0.42, y: 0.52, strength: 0.6 };
-      this.bands = [0.4, 0.2, 0.5, 0.45];
-      this.rms = 0.25;
+      this.vortices = [
+        { x: 0.41, y: 0.52, strength: 0.62, primary: 1.0 }
+      ];
+      this.bands = [0.45, 0.22, 0.52, 0.30];
+      this.rms = 0.32;
       this.pointer = { down: false, x: 0.5, y: 0.5, dx: 0, dy: 0 };
       this.time = 0;
       this.ok = false;
@@ -66,11 +69,11 @@
 
     initFallback2D() {
       this.ctx2d = this.canvas.getContext('2d');
-      this.particles = Array.from({ length: 120 }, (_, i) => ({
-        angle: (i / 120) * Math.PI * 2,
-        radius: 0.15 + Math.random() * 0.4,
+      this.particles = Array.from({ length: 140 }, (_, i) => ({
+        angle: (i / 140) * Math.PI * 2,
+        radius: 0.12 + Math.random() * 0.42,
         speed: 0.004 + Math.random() * 0.01,
-        hue: 190 + (i % 4) * 35
+        hue: 185 + (i % 4) * 32
       }));
       this.resize();
     }
@@ -106,14 +109,14 @@
       const uniforms = {};
       const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
       for (let i = 0; i < count; i++) {
-        const name = gl.getActiveUniform(prog, i).name;
-        uniforms[name] = gl.getUniformLocation(prog, name);
+        const info = gl.getActiveUniform(prog, i);
+        const name = info.name.replace(/\[0\]$/, '');
+        uniforms[name] = gl.getUniformLocation(prog, info.name);
       }
       return { program: prog, uniforms };
     }
 
     buildPrograms() {
-      const gl = this.gl;
       const baseVert = `
         precision highp float;
         attribute vec2 aPosition;
@@ -154,26 +157,47 @@
         precision highp float;
         varying vec2 vUv;
         uniform sampler2D uTarget;
-        uniform vec2 vortexPos;
+        uniform vec2 uVortexPos[${MAX_VORTICES}];
+        uniform float uVortexStrength[${MAX_VORTICES}];
+        uniform float uVortexPrimary[${MAX_VORTICES}];
+        uniform int uVortexCount;
         uniform float aspectRatio;
-        uniform float strength;
         uniform float isDye;
+
         void main () {
-          vec2 p = vUv - vortexPos;
-          p.x *= aspectRatio;
-          float d = length(p) + 0.001;
           vec4 base = texture2D(uTarget, vUv);
+          vec2 totalForce = vec2(0.0);
+          float darkMul = 1.0;
+          vec3 rimGlow = vec3(0.0);
+
+          for (int i = 0; i < ${MAX_VORTICES}; i++) {
+            if (i >= uVortexCount) break;
+            float s = uVortexStrength[i];
+            float primary = uVortexPrimary[i];
+            vec2 p = vUv - uVortexPos[i];
+            p.x *= aspectRatio;
+            float d = length(p) + 0.001;
+
+            if (isDye > 0.5) {
+              float coreR = mix(0.085, 0.125, primary);
+              float hole = 1.0 - smoothstep(0.0, coreR, d) * 0.90 * s;
+              darkMul *= mix(1.0, hole, 0.22);
+              float ringDist = (d - mix(0.048, 0.068, primary)) * 32.0;
+              float rim = exp(-ringDist * ringDist) * 0.036 * s;
+              vec3 c = mix(vec3(0.28, 0.52, 0.98), vec3(0.65, 0.28, 0.98), primary);
+              rimGlow += c * rim;
+            } else {
+              vec2 inward = -normalize(p);
+              vec2 swirl = vec2(-inward.y, inward.x);
+              float falloff = exp(-d * 10.5) * s;
+              totalForce += (inward * 0.58 + swirl * 1.25) * falloff * 0.24;
+            }
+          }
+
           if (isDye > 0.5) {
-            float darkMask = 1.0 - smoothstep(0.0, 0.14, d) * 0.85 * strength;
-            float rim = exp(-pow((d - 0.065) * 28.0, 2.0)) * 0.045 * strength;
-            vec3 rimColor = vec3(0.55, 0.25, 0.95) * rim;
-            gl_FragColor = vec4(base.rgb * mix(1.0, darkMask, 0.16) + rimColor, 1.0);
+            gl_FragColor = vec4(base.rgb * darkMul + rimGlow, 1.0);
           } else {
-            vec2 inward = -normalize(p);
-            vec2 swirl = vec2(-inward.y, inward.x);
-            float falloff = exp(-d * 9.0) * strength;
-            vec2 force = (inward * 0.65 + swirl * 1.15) * falloff * 0.28;
-            gl_FragColor = vec4(base.xy + force, 0.0, 1.0);
+            gl_FragColor = vec4(base.xy + totalForce, 0.0, 1.0);
           }
         }
       `;
@@ -301,10 +325,13 @@
         uniform sampler2D uTexture;
         void main () {
           vec3 c = texture2D(uTexture, vUv).rgb;
-          vec3 bg = vec3(0.02, 0.028, 0.055);
-          vec3 outCol = bg + c * 1.25;
-          // Subtle filmic tone curve
-          outCol = outCol / (1.0 + outCol * 0.38);
+          // Deep obsidian gradient backdrop + crisp radial vignette
+          vec2 centered = vUv - 0.5;
+          float vig = 1.0 - dot(centered, centered) * 0.55;
+          vec3 bg = vec3(0.016, 0.022, 0.044) * vig;
+          vec3 glow = pow(max(c, 0.0), vec3(0.92)) * 1.38;
+          vec3 outCol = bg + glow;
+          outCol = outCol / (1.0 + outCol * 0.34);
           gl_FragColor = vec4(outCol, 1.0);
         }
       `;
@@ -413,7 +440,7 @@
       }
     }
 
-    splat(x, y, dx, dy, color, radius = 0.0025) {
+    splat(x, y, dx, dy, color, radius = 0.0022) {
       if (!this.ok) return;
       const gl = this.gl;
       const aspect = this.canvas.width / Math.max(1, this.canvas.height);
@@ -434,7 +461,7 @@
       gl.uniform1f(pDye.uniforms.aspectRatio, aspect);
       gl.uniform2f(pDye.uniforms.point, x, y);
       gl.uniform3f(pDye.uniforms.color, color[0], color[1], color[2]);
-      gl.uniform1f(pDye.uniforms.radius, radius * 1.35);
+      gl.uniform1f(pDye.uniforms.radius, radius * 1.3);
       this.blit(this.dye.write);
       this.dye.swap();
     }
@@ -444,11 +471,39 @@
         this.bands = frame.bandEnergy;
       }
       this.rms = frame.rms ?? this.rms;
-      if (frame.missingPocket) {
-        this.vortex.x = frame.missingPocket.x ?? 0.42;
-        this.vortex.y = 1.0 - (frame.missingPocket.y ?? 0.52);
-        this.vortex.strength = Math.max(0.2, frame.missingPocket.deficit ?? 0.6);
+
+      const list = Array.isArray(frame.missingPockets) && frame.missingPockets.length
+        ? frame.missingPockets
+        : (frame.missingPocket ? [frame.missingPocket] : []);
+
+      if (list.length) {
+        this.vortices = list.slice(0, MAX_VORTICES).map((p) => ({
+          x: p.x ?? 0.41,
+          y: 1.0 - (p.y ?? 0.48),
+          strength: Math.max(0.18, p.deficit ?? 0.5),
+          primary: p.isPrimary ? 1.0 : 0.0
+        }));
       }
+    }
+
+    uploadVortexUniforms(prog) {
+      const gl = this.gl;
+      const count = Math.min(MAX_VORTICES, this.vortices.length);
+      const posArr = new Float32Array(MAX_VORTICES * 2);
+      const strArr = new Float32Array(MAX_VORTICES);
+      const priArr = new Float32Array(MAX_VORTICES);
+
+      for (let i = 0; i < count; i++) {
+        posArr[i * 2] = this.vortices[i].x;
+        posArr[i * 2 + 1] = this.vortices[i].y;
+        strArr[i] = this.vortices[i].strength;
+        priArr[i] = this.vortices[i].primary;
+      }
+
+      gl.uniform1i(prog.uniforms.uVortexCount, count);
+      gl.uniform2fv(prog.uniforms.uVortexPos, posArr);
+      gl.uniform1fv(prog.uniforms.uVortexStrength, strArr);
+      gl.uniform1fv(prog.uniforms.uVortexPrimary, priArr);
     }
 
     step(dt = 0.016) {
@@ -461,44 +516,43 @@
       const gl = this.gl;
       const aspect = this.canvas.width / Math.max(1, this.canvas.height);
 
-      // Inject 4-band acoustic fluid emitters
+      // Modern aurora palette emitters across the 4 spectral bands
       const emitters = [
-        { x: 0.22, y: 0.30, c: [0.12, 0.48, 0.95], e: this.bands[0] },
-        { x: 0.42, y: 0.48, c: [0.42, 0.32, 0.95], e: this.bands[1] },
-        { x: 0.64, y: 0.58, c: [0.10, 0.80, 0.85], e: this.bands[2] },
-        { x: 0.80, y: 0.72, c: [0.75, 0.35, 0.98], e: this.bands[3] }
+        { x: 0.21, y: 0.36, c: [0.08, 0.56, 0.98], e: this.bands[0] },
+        { x: 0.41, y: 0.50, c: [0.36, 0.36, 0.98], e: this.bands[1] },
+        { x: 0.62, y: 0.60, c: [0.06, 0.85, 0.78], e: this.bands[2] },
+        { x: 0.80, y: 0.70, c: [0.78, 0.30, 0.98], e: this.bands[3] }
       ];
 
       emitters.forEach((em, idx) => {
         if (em.e > 0.08) {
-          const ang = this.time * (1.1 + idx * 0.25) + idx * 1.57;
-          const vx = Math.cos(ang) * (40 + em.e * 180);
-          const vy = Math.sin(ang) * (40 + em.e * 180);
-          const intensity = em.e * (0.12 + this.rms * 0.25);
+          const ang = this.time * (0.9 + idx * 0.22) + idx * 1.57;
+          const vx = Math.cos(ang) * (36 + em.e * 165);
+          const vy = Math.sin(ang) * (36 + em.e * 165);
+          const intensity = em.e * (0.11 + this.rms * 0.24);
           this.splat(
-            em.x + Math.cos(ang * 0.7) * 0.025,
-            em.y + Math.sin(ang * 0.7) * 0.025,
+            em.x + Math.cos(ang * 0.65) * 0.025,
+            em.y + Math.sin(ang * 0.65) * 0.025,
             vx, vy,
             [em.c[0] * intensity, em.c[1] * intensity, em.c[2] * intensity],
-            0.0018 + em.e * 0.0022
+            0.0016 + em.e * 0.0020
           );
         }
       });
 
       if (this.pointer.down) {
-        this.splat(this.pointer.x, this.pointer.y, this.pointer.dx * 12, this.pointer.dy * 12, [0.25, 0.72, 1.0], 0.0025);
+        this.splat(this.pointer.x, this.pointer.y, this.pointer.dx * 12, this.pointer.dy * 12, [0.18, 0.78, 1.0], 0.0024);
         this.pointer.dx *= 0.5;
         this.pointer.dy *= 0.5;
       }
 
-      // Gravity vortex force on velocity
+      // Multi-vortex gravity forces on velocity
       const pGrav = this.programs.gravity;
       this.use(pGrav, this.velocity);
       gl.uniform1i(pGrav.uniforms.uTarget, this.velocity.read.attach(0));
-      gl.uniform2f(pGrav.uniforms.vortexPos, this.vortex.x, this.vortex.y);
       gl.uniform1f(pGrav.uniforms.aspectRatio, aspect);
-      gl.uniform1f(pGrav.uniforms.strength, this.vortex.strength);
       gl.uniform1f(pGrav.uniforms.isDye, 0.0);
+      this.uploadVortexUniforms(pGrav);
       this.blit(this.velocity.write);
       this.velocity.swap();
 
@@ -510,7 +564,7 @@
       this.use(this.programs.vorticity, this.velocity);
       gl.uniform1i(this.programs.vorticity.uniforms.uVelocity, this.velocity.read.attach(0));
       gl.uniform1i(this.programs.vorticity.uniforms.uCurl, this.curl.attach(1));
-      gl.uniform1f(this.programs.vorticity.uniforms.curl, 24.0);
+      gl.uniform1f(this.programs.vorticity.uniforms.curl, 26.0);
       gl.uniform1f(this.programs.vorticity.uniforms.dt, dt);
       this.blit(this.velocity.write);
       this.velocity.swap();
@@ -540,7 +594,7 @@
       gl.uniform1i(this.programs.advection.uniforms.uVelocity, this.velocity.read.attach(0));
       gl.uniform1i(this.programs.advection.uniforms.uSource, this.velocity.read.attach(0));
       gl.uniform1f(this.programs.advection.uniforms.dt, dt);
-      gl.uniform1f(this.programs.advection.uniforms.dissipation, 0.985);
+      gl.uniform1f(this.programs.advection.uniforms.dissipation, 0.986);
       this.blit(this.velocity.write);
       this.velocity.swap();
 
@@ -549,17 +603,16 @@
       gl.uniform1i(this.programs.advection.uniforms.uVelocity, this.velocity.read.attach(0));
       gl.uniform1i(this.programs.advection.uniforms.uSource, this.dye.read.attach(1));
       gl.uniform1f(this.programs.advection.uniforms.dt, dt);
-      gl.uniform1f(this.programs.advection.uniforms.dissipation, 0.968);
+      gl.uniform1f(this.programs.advection.uniforms.dissipation, 0.970);
       this.blit(this.dye.write);
       this.dye.swap();
 
-      // Darken gravity vortex pocket in dye buffer
+      // Carve multi-vortex dark gravity sinks in dye buffer
       this.use(pGrav, this.dye);
       gl.uniform1i(pGrav.uniforms.uTarget, this.dye.read.attach(0));
-      gl.uniform2f(pGrav.uniforms.vortexPos, this.vortex.x, this.vortex.y);
       gl.uniform1f(pGrav.uniforms.aspectRatio, aspect);
-      gl.uniform1f(pGrav.uniforms.strength, this.vortex.strength);
       gl.uniform1f(pGrav.uniforms.isDye, 1.0);
+      this.uploadVortexUniforms(pGrav);
       this.blit(this.dye.write);
       this.dye.swap();
 
@@ -574,18 +627,19 @@
       if (!ctx) return;
       const w = this.canvas.width;
       const h = this.canvas.height;
-      ctx.fillStyle = 'rgba(5, 7, 13, 0.14)';
+      ctx.fillStyle = 'rgba(4, 6, 12, 0.16)';
       ctx.fillRect(0, 0, w, h);
-      const vx = this.vortex.x * w;
-      const vy = (1.0 - this.vortex.y) * h;
+      const primary = this.vortices[0] || { x: 0.41, y: 0.52 };
+      const vx = primary.x * w;
+      const vy = (1.0 - primary.y) * h;
 
       for (const p of this.particles) {
         p.angle += p.speed * (1 + this.rms * 2.5);
         const px = vx + Math.cos(p.angle) * p.radius * Math.min(w, h) * 0.7;
         const py = vy + Math.sin(p.angle) * p.radius * Math.min(w, h) * 0.7;
-        ctx.fillStyle = `hsla(${p.hue}, 85%, 62%, 0.75)`;
+        ctx.fillStyle = `hsla(${p.hue}, 85%, 64%, 0.75)`;
         ctx.beginPath();
-        ctx.arc(px, py, 2.2 + this.rms * 2.5, 0, Math.PI * 2);
+        ctx.arc(px, py, 2.0 + this.rms * 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
