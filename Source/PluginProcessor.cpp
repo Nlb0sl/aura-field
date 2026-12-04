@@ -1,0 +1,137 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+AuraFieldAudioProcessor::AuraFieldAudioProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "AuraFieldState", createParameterLayout())
+{
+    genreParam       = apvts.getRawParameterValue ("genre");
+    autoFillParam    = apvts.getRawParameterValue ("autoFill");
+    mixParam         = apvts.getRawParameterValue ("mix");
+    duckingParam     = apvts.getRawParameterValue ("ducking");
+    sensitivityParam = apvts.getRawParameterValue ("sensitivity");
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout AuraFieldAudioProcessor::createParameterLayout()
+{
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "genre", 1 },
+        "Genre Profile",
+        juce::StringArray { "Electronic", "Pop / R&B", "Rock", "Lo-Fi", "Cinematic" },
+        0));
+
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "autoFill", 1 },
+        "Auto-Fill",
+        false));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "mix", 1 },
+        "Auto-Fill Mix",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        0.38f));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "ducking", 1 },
+        "Dynamic Ducking",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        0.65f));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "sensitivity", 1 },
+        "Pocket Sensitivity",
+        juce::NormalisableRange<float> (0.5f, 2.0f, 0.01f),
+        1.0f));
+
+    return { params.begin(), params.end() };
+}
+
+void AuraFieldAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    dryCopyBuffer.setSize (2, std::max (64, samplesPerBlock));
+    analyzer.prepare (sampleRate, samplesPerBlock);
+    subHost.prepare (sampleRate, samplesPerBlock);
+}
+
+void AuraFieldAudioProcessor::releaseResources()
+{
+    analyzer.reset();
+    subHost.releaseResources();
+}
+
+#ifndef JucePlugin_PreferredChannelConfigurations
+bool AuraFieldAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
+        && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
+        return false;
+
+    if (layouts.getMainOutputChannelSet() != layouts.getMainInputChannelSet())
+        return false;
+
+    return true;
+}
+#endif
+
+void AuraFieldAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const auto totalNumInputChannels  = getTotalNumInputChannels();
+    const auto totalNumOutputChannels = getTotalNumOutputChannels();
+
+    for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
+        buffer.clear (i, 0, buffer.getNumSamples());
+
+    const int genreIndex = static_cast<int> (genreParam->load());
+    analyzer.setGenreProfile (static_cast<aurafield::GenreProfile> (juce::jlimit (0, 4, genreIndex)));
+    analyzer.setSensitivity (sensitivityParam->load());
+
+    // Keep an untouched dry copy for analysis and dynamic ducking
+    const int numSamples = buffer.getNumSamples();
+    if (dryCopyBuffer.getNumSamples() < numSamples)
+        dryCopyBuffer.setSize (2, numSamples, false, false, true);
+
+    const int copyChannels = std::min (2, buffer.getNumChannels());
+    for (int ch = 0; ch < copyChannels; ++ch)
+        dryCopyBuffer.copyFrom (ch, 0, buffer, ch, 0, numSamples);
+    if (copyChannels == 1)
+        dryCopyBuffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
+
+    analyzer.processAudio (dryCopyBuffer, midiMessages);
+
+    const auto snapshot = analyzer.getSnapshot();
+    const bool autoFillOn = autoFillParam->load() >= 0.5f;
+    const float mix = mixParam->load();
+    const float ducking = duckingParam->load();
+
+    subHost.processAutoFill (buffer, dryCopyBuffer, snapshot, autoFillOn, mix, ducking);
+}
+
+juce::AudioProcessorEditor* AuraFieldAudioProcessor::createEditor()
+{
+    return new AuraFieldAudioProcessorEditor (*this);
+}
+
+void AuraFieldAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml (state.createXml());
+    copyXmlToBinary (*xml, destData);
+}
+
+void AuraFieldAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    std::unique_ptr<juce::XmlElement> xmlState (getXmlFromBinary (data, sizeInBytes));
+    if (xmlState != nullptr && xmlState->hasTagName (apvts.state.getType()))
+        apvts.replaceState (juce::ValueTree::fromXml (*xmlState));
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new AuraFieldAudioProcessor();
+}

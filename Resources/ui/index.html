@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AURA FIELD — Intelligent Pocket &amp; Sub-Host</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="fluid-canvas"></canvas>
+
+  <!-- Dark Gravity Vortex Overlay Marker -->
+  <div id="vortex-marker" class="vortex-marker" aria-hidden="true">
+    <div class="vortex-ring outer"></div>
+    <div class="vortex-ring inner"></div>
+    <div class="vortex-core"></div>
+    <div class="vortex-label">
+      <span class="vortex-kicker">MISSING POCKET</span>
+      <span id="vortex-title" class="vortex-title">Warmth &amp; Body</span>
+      <span id="vortex-freq" class="vortex-freq">150 - 500 Hz</span>
+    </div>
+  </div>
+
+  <!-- Top HUD -->
+  <header class="hud-top">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>AURA FIELD</h1>
+        <p class="subtitle">Fluid Spectral Pocket &amp; Intelligent Sub-Host</p>
+      </div>
+    </div>
+
+    <div class="top-readouts">
+      <div class="pill chord-pill">
+        <span class="pill-label">DETECTED CHORD</span>
+        <span id="chord-name" class="pill-value">Cm7</span>
+        <span id="chord-source" class="pill-badge">AUDIO</span>
+      </div>
+
+      <div class="pill pocket-pill">
+        <span class="pill-label">MISSING ZONE</span>
+        <span id="pocket-badge" class="pill-value">Warmth &amp; Body</span>
+        <span id="pocket-deficit" class="pill-badge warn">62% GAP</span>
+      </div>
+
+      <div class="genre-select-wrap">
+        <label for="genre-select">TARGET</label>
+        <select id="genre-select">
+          <option value="0">Electronic</option>
+          <option value="1">Pop / R&amp;B</option>
+          <option value="2">Rock</option>
+          <option value="3">Lo-Fi</option>
+          <option value="4">Cinematic</option>
+        </select>
+      </div>
+
+      <button id="demo-badge" class="demo-btn" title="Standalone UI Preview Mode">DEMO MODE</button>
+    </div>
+  </header>
+
+  <!-- Bottom Control Deck -->
+  <main class="hud-bottom">
+    <!-- Left: 4-Zone Energy Meters -->
+    <section class="panel zones-panel">
+      <div class="panel-header">
+        <h2>SPECTRAL ZONES</h2>
+        <span id="texture-hint" class="tag">SUSTAIN NEEDED</span>
+      </div>
+      <div class="zones-grid">
+        <div class="zone-meter" data-zone="0">
+          <div class="zone-meta">
+            <span>Sub Foundation</span>
+            <span class="zone-freq">20–80 Hz</span>
+          </div>
+          <div class="meter-track"><div id="bar-0" class="meter-fill"></div></div>
+        </div>
+        <div class="zone-meter" data-zone="1">
+          <div class="zone-meta">
+            <span>Warmth &amp; Body</span>
+            <span class="zone-freq">150–500 Hz</span>
+          </div>
+          <div class="meter-track"><div id="bar-1" class="meter-fill"></div></div>
+        </div>
+        <div class="zone-meter" data-zone="2">
+          <div class="zone-meta">
+            <span>Presence &amp; Lead</span>
+            <span class="zone-freq">1k–4k Hz</span>
+          </div>
+          <div class="meter-track"><div id="bar-2" class="meter-fill"></div></div>
+        </div>
+        <div class="zone-meter" data-zone="3">
+          <div class="zone-meta">
+            <span>Air &amp; Shimmer</span>
+            <span class="zone-freq">6k–16k Hz</span>
+          </div>
+          <div class="meter-track"><div id="bar-3" class="meter-fill"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center: Owned VST Recommendations -->
+    <section class="panel vst-panel">
+      <div class="panel-header">
+        <h2>SUGGESTED INSTRUMENTS</h2>
+        <button id="scan-btn" class="ghost-btn">Scan VST3 / AU</button>
+      </div>
+      <div id="scan-progress-wrap" class="scan-progress hidden">
+        <div id="scan-progress-bar" class="scan-progress-bar"></div>
+      </div>
+      <div id="vst-list" class="vst-list">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+
+    <!-- Right: Auto-Filler Controls -->
+    <section class="panel autofill-panel">
+      <div class="panel-header">
+        <h2>AUTO-FILLER HOST</h2>
+        <span id="hosted-name" class="hosted-name">No Synth Loaded</span>
+      </div>
+
+      <div class="autofill-actions">
+        <button id="autofill-toggle" class="primary-toggle" aria-pressed="false">
+          <span class="toggle-dot"></span>
+          <span id="autofill-label">AUTO-FILL OFF</span>
+        </button>
+        <button id="open-editor-btn" class="ghost-btn" disabled>Open VST UI</button>
+      </div>
+
+      <div class="sliders">
+        <label class="slider-row">
+          <span>Fill Mix</span>
+          <input id="mix-slider" type="range" min="0" max="1" step="0.01" value="0.38" />
+          <span id="mix-val" class="val">38%</span>
+        </label>
+        <label class="slider-row">
+          <span>Ducking</span>
+          <input id="ducking-slider" type="range" min="0" max="1" step="0.01" value="0.65" />
+          <span id="ducking-val" class="val">65%</span>
+        </label>
+        <label class="slider-row">
+          <span>Sensitivity</span>
+          <input id="sens-slider" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
+          <span id="sens-val" class="val">1.0x</span>
+        </label>
+      </div>
+    </section>
+  </main>
+
+  <script src="fluid.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

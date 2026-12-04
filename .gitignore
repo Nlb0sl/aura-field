@@ -1,0 +1,26 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+.DS_Store
+*.user
+*.xcodeproj
+*.xcworkspace
+
+# IDE & editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Downloaded dependencies
+_deps/
+third_party/
+
+# Compiled binaries
+*.vst3
+*.component
+*.app
+*.dll
+*.so
+*.dylib
