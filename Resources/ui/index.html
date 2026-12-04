@@ -3,69 +3,73 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AURA FIELD — Spatial Pocket &amp; Intelligent Sub-Host</title>
+  <title>AURA FIELD — Industrial Spatial Pocket Host</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="fluid-canvas"></canvas>
-  <div class="ambient-grid" aria-hidden="true"></div>
 
-  <!-- Dynamic Multi-Spot Gravity Vortex Layer -->
+  <!-- Frequency Axis Scale Markers -->
+  <div class="axis-markers" aria-hidden="true">
+    <span>20 HZ // SUB</span>
+    <span>150 HZ // WARMTH</span>
+    <span>1 KHZ // PRESENCE</span>
+    <span>6–16 KHZ // AIR</span>
+  </div>
+
+  <!-- Black Hole Targeting Reticles -->
   <div id="vortex-layer" class="vortex-layer"></div>
 
-  <!-- Sleek Floating Top Bar -->
+  <!-- Top Industrial Telemetry Strip -->
   <header class="hud-top">
-    <div class="brand-chip">
-      <span class="brand-orb"></span>
+    <div class="cell brand-cell">
+      <span class="status-led"></span>
       <span class="brand-title">AURA FIELD</span>
-      <span class="brand-sep"></span>
-      <span class="brand-sub">SPATIAL POCKET HOST</span>
+      <span class="brand-rev">REV.04</span>
     </div>
 
-    <div class="top-telemetry">
-      <div class="telemetry-chip">
-        <span class="micro-label">CHORD</span>
-        <span id="chord-name" class="metric-lg">Cm7</span>
-        <span id="chord-source" class="chip-tag">AUDIO</span>
-      </div>
-
-      <div class="telemetry-chip">
-        <span class="micro-label">SPOTS</span>
-        <span id="spots-count" class="metric-md">2</span>
-        <span id="pocket-badge" class="chip-tag amber">Warmth &amp; Body · 62%</span>
-        <button id="auto-target-btn" class="mini-pill-btn active" title="Auto-track highest deficit spot">AUTO</button>
-      </div>
-
-      <div class="telemetry-chip">
-        <span class="micro-label">TARGET</span>
-        <select id="genre-select" class="sleek-select">
-          <option value="0">Electronic</option>
-          <option value="1">Pop / R&amp;B</option>
-          <option value="2">Rock</option>
-          <option value="3">Lo-Fi</option>
-          <option value="4">Cinematic</option>
-        </select>
-      </div>
-
-      <button id="demo-badge" class="demo-pill" title="Standalone Browser Preview">DEMO</button>
+    <div class="cell chord-cell">
+      <span class="cell-label">CHORD</span>
+      <span id="chord-name" class="cell-value-lg">Cm7</span>
+      <span id="chord-source" class="rect-tag">AUDIO</span>
     </div>
+
+    <div class="cell spots-cell">
+      <span class="cell-label">BLACK HOLES</span>
+      <span id="spots-count" class="cell-value-md">02</span>
+      <span id="pocket-badge" class="rect-tag signal">WARMTH &amp; BODY · -62%</span>
+      <button id="auto-target-btn" class="rect-btn active" type="button">AUTO</button>
+    </div>
+
+    <div class="cell target-cell">
+      <label class="cell-label" for="genre-select">PROFILE</label>
+      <select id="genre-select" class="rect-select">
+        <option value="0">ELECTRONIC</option>
+        <option value="1">POP / R&amp;B</option>
+        <option value="2">ROCK</option>
+        <option value="3">LO-FI</option>
+        <option value="4">CINEMATIC</option>
+      </select>
+    </div>
+
+    <button id="demo-badge" class="cell demo-cell" type="button" title="Standalone UI Preview">DEMO</button>
   </header>
 
-  <!-- Modern Obsidian Glass Bottom Dock -->
+  <!-- Bottom Rectangular Instrument Rack -->
   <main class="hud-bottom">
-    <!-- Left: 4-Zone Spectral Balance (Clickable to Pin Spot) -->
-    <section class="glass-card zones-card">
-      <div class="card-head">
-        <span class="card-title">SPECTRAL POCKETS</span>
-        <span id="texture-hint" class="status-pill">SUSTAIN</span>
+    <!-- Bay 01: Spectral Zones -->
+    <section class="rack-bay zones-bay">
+      <div class="bay-head">
+        <span class="bay-title">01 // SPECTRAL POCKETS</span>
+        <span id="texture-hint" class="rect-tag">SUSTAIN</span>
       </div>
       <div class="zones-list">
         <button class="zone-row" data-zone="0" type="button">
           <div class="zone-top">
-            <span class="zone-name">Sub Foundation</span>
+            <span class="zone-name">SUB FOUNDATION</span>
             <span class="zone-meta-right">
               <span id="gap-0" class="zone-gap"></span>
-              <span class="zone-freq">20–80 Hz</span>
+              <span class="zone-freq">20–80 HZ</span>
             </span>
           </div>
           <div class="meter-track"><div id="bar-0" class="meter-fill"></div></div>
@@ -73,10 +77,10 @@
 
         <button class="zone-row" data-zone="1" type="button">
           <div class="zone-top">
-            <span class="zone-name">Warmth &amp; Body</span>
+            <span class="zone-name">WARMTH &amp; BODY</span>
             <span class="zone-meta-right">
               <span id="gap-1" class="zone-gap"></span>
-              <span class="zone-freq">150–500 Hz</span>
+              <span class="zone-freq">150–500 HZ</span>
             </span>
           </div>
           <div class="meter-track"><div id="bar-1" class="meter-fill"></div></div>
@@ -84,10 +88,10 @@
 
         <button class="zone-row" data-zone="2" type="button">
           <div class="zone-top">
-            <span class="zone-name">Presence &amp; Lead</span>
+            <span class="zone-name">PRESENCE &amp; LEAD</span>
             <span class="zone-meta-right">
               <span id="gap-2" class="zone-gap"></span>
-              <span class="zone-freq">1k–4k Hz</span>
+              <span class="zone-freq">1K–4K HZ</span>
             </span>
           </div>
           <div class="meter-track"><div id="bar-2" class="meter-fill"></div></div>
@@ -95,10 +99,10 @@
 
         <button class="zone-row" data-zone="3" type="button">
           <div class="zone-top">
-            <span class="zone-name">Air &amp; Shimmer</span>
+            <span class="zone-name">AIR &amp; SHIMMER</span>
             <span class="zone-meta-right">
               <span id="gap-3" class="zone-gap"></span>
-              <span class="zone-freq">6k–16k Hz</span>
+              <span class="zone-freq">6K–16K HZ</span>
             </span>
           </div>
           <div class="meter-track"><div id="bar-3" class="meter-fill"></div></div>
@@ -106,11 +110,11 @@
       </div>
     </section>
 
-    <!-- Center: Owned VST Suggestions -->
-    <section class="glass-card vst-card-panel">
-      <div class="card-head">
-        <span class="card-title">OWNED INSTRUMENTS</span>
-        <button id="scan-btn" class="hairline-btn" type="button">Scan VST3 / AU</button>
+    <!-- Bay 02: Owned Instruments Matrix -->
+    <section class="rack-bay vst-bay">
+      <div class="bay-head">
+        <span class="bay-title">02 // OWNED INSTRUMENTS</span>
+        <button id="scan-btn" class="rect-btn" type="button">SCAN VST3/AU</button>
       </div>
       <div id="scan-progress-wrap" class="scan-progress hidden">
         <div id="scan-progress-bar" class="scan-progress-bar"></div>
@@ -118,36 +122,36 @@
       <div id="vst-list" class="vst-grid"></div>
     </section>
 
-    <!-- Right: Auto-Filler Sub-Host -->
-    <section class="glass-card host-card">
-      <div class="card-head">
-        <span class="card-title">SUB-HOST ENGINE</span>
-        <span id="hosted-name" class="hosted-badge">Standby</span>
+    <!-- Bay 03: Sub-Host Engine -->
+    <section class="rack-bay host-bay">
+      <div class="bay-head">
+        <span class="bay-title">03 // SUB-HOST ENGINE</span>
+        <span id="hosted-name" class="hosted-badge">STANDBY</span>
       </div>
 
       <div class="host-controls">
         <button id="autofill-toggle" class="power-btn" aria-pressed="false" type="button">
-          <span class="power-dot"></span>
+          <span class="power-led"></span>
           <span id="autofill-label">AUTO-FILL OFF</span>
         </button>
-        <button id="open-editor-btn" class="hairline-btn" disabled type="button">Plugin UI</button>
+        <button id="open-editor-btn" class="rect-btn" disabled type="button">PLUGIN UI</button>
       </div>
 
       <div class="faders">
         <label class="fader-row">
-          <span class="fader-label">Mix</span>
+          <span class="fader-label">MIX</span>
           <input id="mix-slider" type="range" min="0" max="1" step="0.01" value="0.38" />
           <span id="mix-val" class="fader-val">38%</span>
         </label>
         <label class="fader-row">
-          <span class="fader-label">Ducking</span>
+          <span class="fader-label">DUCKING</span>
           <input id="ducking-slider" type="range" min="0" max="1" step="0.01" value="0.65" />
           <span id="ducking-val" class="fader-val">65%</span>
         </label>
         <label class="fader-row">
-          <span class="fader-label">Depth</span>
+          <span class="fader-label">DEPTH</span>
           <input id="sens-slider" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
-          <span id="sens-val" class="fader-val">1.0x</span>
+          <span id="sens-val" class="fader-val">1.0X</span>
         </label>
       </div>
     </section>

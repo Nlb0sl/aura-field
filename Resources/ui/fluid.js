@@ -1,22 +1,22 @@
 /**
- * AURA FIELD — Multi-Vortex WebGL Fluid Shader Engine (MIT)
- * Supports up to 4 simultaneous Dark Gravity Vortices driven by
- * multi-pocket acoustic deficits, plus modern filmic aurora color grading.
+ * AURA FIELD — Gravitational Grid & Black-Hole Singularity Shader (MIT)
+ * Renders an architectural white coordinate grid that gravitationally warps
+ * around up to 4 acoustic deficit black holes, with audio-reactive spacetime ripples.
  */
 (function (global) {
   'use strict';
 
-  const MAX_VORTICES = 4;
+  const MAX_HOLES = 4;
 
   class AuraFluidEngine {
     constructor(canvas) {
       this.canvas = canvas;
-      this.vortices = [
+      this.holes = [
         { x: 0.41, y: 0.52, strength: 0.62, primary: 1.0 }
       ];
       this.bands = [0.45, 0.22, 0.52, 0.30];
-      this.rms = 0.32;
-      this.pointer = { down: false, x: 0.5, y: 0.5, dx: 0, dy: 0 };
+      this.rms = 0.30;
+      this.pointer = { down: false, x: 0.5, y: 0.5, energy: 0.0 };
       this.time = 0;
       this.ok = false;
 
@@ -25,43 +25,18 @@
     }
 
     initGL() {
-      const params = { alpha: false, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false };
-      let gl = this.canvas.getContext('webgl2', params);
-      this.isWebGL2 = Boolean(gl);
-      if (!gl) {
-        gl = this.canvas.getContext('webgl', params) || this.canvas.getContext('experimental-webgl', params);
-      }
+      const params = { alpha: false, depth: false, stencil: false, antialias: true };
+      const gl = this.canvas.getContext('webgl2', params)
+        || this.canvas.getContext('webgl', params)
+        || this.canvas.getContext('experimental-webgl', params);
+
       if (!gl) {
         this.initFallback2D();
         return;
       }
 
       this.gl = gl;
-
-      if (this.isWebGL2) {
-        gl.getExtension('EXT_color_buffer_float');
-        this.supportLinear = Boolean(gl.getExtension('OES_texture_float_linear'));
-        this.halfFloatTexType = gl.HALF_FLOAT;
-        this.rgbaFormat = { internalFormat: gl.RGBA16F, format: gl.RGBA };
-        this.rgFormat = { internalFormat: gl.RG16F, format: gl.RG };
-        this.rFormat = { internalFormat: gl.R16F, format: gl.RED };
-      } else {
-        const halfFloat = gl.getExtension('OES_texture_half_float');
-        this.supportLinear = Boolean(gl.getExtension('OES_texture_half_float_linear'));
-        this.halfFloatTexType = halfFloat ? halfFloat.HALF_FLOAT_OES : gl.UNSIGNED_BYTE;
-        this.rgbaFormat = { internalFormat: gl.RGBA, format: gl.RGBA };
-        this.rgFormat = { internalFormat: gl.RGBA, format: gl.RGBA };
-        this.rFormat = { internalFormat: gl.RGBA, format: gl.RGBA };
-      }
-
-      if (!halfFloatAvailable(gl, this.isWebGL2, this.halfFloatTexType)) {
-        this.halfFloatTexType = gl.UNSIGNED_BYTE;
-        this.rgbaFormat = { internalFormat: gl.RGBA, format: gl.RGBA };
-        this.rgFormat = { internalFormat: gl.RGBA, format: gl.RGBA };
-        this.rFormat = { internalFormat: gl.RGBA, format: gl.RGBA };
-      }
-
-      this.buildPrograms();
+      this.buildProgram();
       this.buildQuad();
       this.resize();
       this.ok = true;
@@ -69,12 +44,6 @@
 
     initFallback2D() {
       this.ctx2d = this.canvas.getContext('2d');
-      this.particles = Array.from({ length: 140 }, (_, i) => ({
-        angle: (i / 140) * Math.PI * 2,
-        radius: 0.12 + Math.random() * 0.42,
-        speed: 0.004 + Math.random() * 0.01,
-        hue: 185 + (i % 4) * 32
-      }));
       this.resize();
     }
 
@@ -100,12 +69,153 @@
       return shader;
     }
 
-    createProgram(vertSrc, fragSrc) {
+    buildProgram() {
       const gl = this.gl;
+      const vertSrc = `
+        precision highp float;
+        attribute vec2 aPosition;
+        varying vec2 vUv;
+        void main () {
+          vUv = aPosition * 0.5 + 0.5;
+          gl_Position = vec4(aPosition, 0.0, 1.0);
+        }
+      `;
+
+      const fragSrc = `
+        precision highp float;
+        varying vec2 vUv;
+
+        uniform vec2 uResolution;
+        uniform float uTime;
+        uniform float uRms;
+        uniform vec4 uBands;
+        uniform vec2 uHolePos[${MAX_HOLES}];
+        uniform float uHoleStrength[${MAX_HOLES}];
+        uniform float uHolePrimary[${MAX_HOLES}];
+        uniform int uHoleCount;
+        uniform vec2 uPointer;
+        uniform float uPointerEnergy;
+
+        float analyticGrid(vec2 coord, float spacing, float lineWidth) {
+          vec2 m = abs(mod(coord + spacing * 0.5, spacing) - spacing * 0.5);
+          float d = min(m.x, m.y);
+          return 1.0 - smoothstep(lineWidth * 0.5, lineWidth * 1.4, d);
+        }
+
+        void main () {
+          float aspect = uResolution.x / max(1.0, uResolution.y);
+          vec2 aspectVec = vec2(aspect, 1.0);
+          vec2 uv = vUv;
+          vec2 pAspect = uv * aspectVec;
+
+          vec2 warpOffset = vec2(0.0);
+          float holeMask = 0.0;
+          float horizonRing = 0.0;
+          float primaryRing = 0.0;
+          float stressField = 0.0;
+
+          // Gravitational lensing & spacetime contraction toward each black hole
+          for (int i = 0; i < ${MAX_HOLES}; i++) {
+            if (i >= uHoleCount) break;
+            vec2 hPos = uHolePos[i] * aspectVec;
+            float s = uHoleStrength[i];
+            float pri = uHolePrimary[i];
+
+            vec2 delta = pAspect - hPos;
+            float dist = length(delta);
+            vec2 dir = delta / max(dist, 0.0001);
+
+            // Schwarzschild-like radius scaled by deficit & subtle audio breathing
+            float rs = mix(0.024, 0.036, pri) * (0.65 + s * 0.60) + uRms * 0.004;
+
+            // Gravitational pull bends nearby grid lines inward around the singularity
+            float pull = (rs * rs * 5.2) / (dist * dist + rs * rs * 1.15);
+            float ripple = sin(dist * 54.0 - uTime * 3.8 - float(i) * 1.3) * 0.0035 * (0.3 + uRms) * exp(-dist * 4.5);
+
+            // Subtle frame-dragging twist near the event horizon
+            vec2 tangent = vec2(-dir.y, dir.x);
+            float drag = exp(-dist * 11.0) * 0.018 * (0.4 + s);
+
+            warpOffset += -dir * (pull * 0.085 + ripple) + tangent * drag;
+
+            // Accumulate local curvature stress for tonal shading
+            stressField += exp(-dist * 8.5) * s;
+
+            // Event horizon pure black singularity
+            float edge = 0.0035;
+            float inside = 1.0 - smoothstep(rs - edge, rs + edge, dist);
+            holeMask = max(holeMask, inside);
+
+            // Photon sphere / sharp accretion ring
+            float ringDist = abs(dist - (rs + 0.0045));
+            float ring = exp(-pow(ringDist / 0.0022, 2.0)) * (0.55 + 0.45 * s);
+            horizonRing = max(horizonRing, ring);
+
+            if (pri > 0.5) {
+              float outerDist = abs(dist - (rs + 0.022 + sin(uTime * 2.5) * 0.002));
+              primaryRing = max(primaryRing, exp(-pow(outerDist / 0.0014, 2.0)));
+            }
+          }
+
+          // Interactive pointer gravitational ripple
+          if (uPointerEnergy > 0.005) {
+            vec2 pDelta = pAspect - uPointer * aspectVec;
+            float pDist = length(pDelta);
+            vec2 pDir = pDelta / max(pDist, 0.0001);
+            float pWave = sin(pDist * 45.0 - uTime * 8.0) * exp(-pDist * 6.5) * 0.012 * uPointerEnergy;
+            warpOffset += pDir * pWave;
+          }
+
+          // Apply acoustic micro-oscillation across the 4 horizontal frequency columns
+          float colEnergy = 0.0;
+          if (uv.x < 0.25) colEnergy = uBands.x;
+          else if (uv.x < 0.50) colEnergy = uBands.y;
+          else if (uv.x < 0.75) colEnergy = uBands.z;
+          else colEnergy = uBands.w;
+
+          vec2 warpedCoord = pAspect - warpOffset;
+          warpedCoord.y += sin(warpedCoord.x * 16.0 + uTime * 2.2) * 0.0018 * colEnergy;
+
+          // Fallback derivative support if fwidth isn't used in WebGL1 without extension:
+          // Use clean analytic sine-grid with crisp anti-aliased thickness
+          float minorGrid = analyticGrid(warpedCoord, 0.042, 0.0011);
+          float majorGrid = analyticGrid(warpedCoord, 0.168, 0.0017);
+
+          // Matte technical off-white paper canvas
+          vec3 paper = vec3(0.955, 0.958, 0.965);
+          // Slight cool metallic shadow near gravity wells
+          paper -= vec3(0.055, 0.052, 0.048) * clamp(stressField, 0.0, 1.0);
+
+          vec3 minorCol = vec3(0.82, 0.84, 0.875);
+          vec3 majorCol = vec3(0.62, 0.65, 0.71);
+
+          vec3 col = mix(paper, minorCol, minorGrid * 0.85);
+          col = mix(col, majorCol, majorGrid * 0.90);
+
+          // Crisp vertical zone divider lines at 25%, 50%, 75%
+          float zoneDiv = 0.0;
+          zoneDiv = max(zoneDiv, exp(-pow((uv.x - 0.25) * uResolution.x * 0.7, 2.0)));
+          zoneDiv = max(zoneDiv, exp(-pow((uv.x - 0.50) * uResolution.x * 0.7, 2.0)));
+          zoneDiv = max(zoneDiv, exp(-pow((uv.x - 0.75) * uResolution.x * 0.7, 2.0)));
+          col = mix(col, vec3(0.76, 0.78, 0.82), zoneDiv * 0.7);
+
+          // Signal vermilion-orange photon ring for targeted black hole, slate-black for secondary
+          vec3 ringColor = mix(vec3(0.10, 0.11, 0.14), vec3(1.0, 0.23, 0.0), primaryRing);
+          col = mix(col, ringColor, clamp(horizonRing, 0.0, 1.0));
+          col = mix(col, vec3(1.0, 0.23, 0.0), clamp(primaryRing * 0.9, 0.0, 1.0));
+
+          // Pure matte black singularity core
+          col = mix(col, vec3(0.04, 0.045, 0.055), holeMask);
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `;
+
       const prog = gl.createProgram();
       gl.attachShader(prog, this.compileShader(gl.VERTEX_SHADER, vertSrc));
       gl.attachShader(prog, this.compileShader(gl.FRAGMENT_SHADER, fragSrc));
       gl.linkProgram(prog);
+
       const uniforms = {};
       const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
       for (let i = 0; i < count; i++) {
@@ -113,286 +223,8 @@
         const name = info.name.replace(/\[0\]$/, '');
         uniforms[name] = gl.getUniformLocation(prog, info.name);
       }
-      return { program: prog, uniforms };
-    }
 
-    buildPrograms() {
-      const baseVert = `
-        precision highp float;
-        attribute vec2 aPosition;
-        varying vec2 vUv;
-        varying vec2 vL;
-        varying vec2 vR;
-        varying vec2 vT;
-        varying vec2 vB;
-        uniform vec2 texelSize;
-        void main () {
-          vUv = aPosition * 0.5 + 0.5;
-          vL = vUv - vec2(texelSize.x, 0.0);
-          vR = vUv + vec2(texelSize.x, 0.0);
-          vT = vUv + vec2(0.0, texelSize.y);
-          vB = vUv - vec2(0.0, texelSize.y);
-          gl_Position = vec4(aPosition, 0.0, 1.0);
-        }
-      `;
-
-      const splatFrag = `
-        precision highp float;
-        varying vec2 vUv;
-        uniform sampler2D uTarget;
-        uniform float aspectRatio;
-        uniform vec3 color;
-        uniform vec2 point;
-        uniform float radius;
-        void main () {
-          vec2 p = vUv - point;
-          p.x *= aspectRatio;
-          vec3 splat = exp(-dot(p, p) / radius) * color;
-          vec3 base = texture2D(uTarget, vUv).xyz;
-          gl_FragColor = vec4(base + splat, 1.0);
-        }
-      `;
-
-      const gravityFrag = `
-        precision highp float;
-        varying vec2 vUv;
-        uniform sampler2D uTarget;
-        uniform vec2 uVortexPos[${MAX_VORTICES}];
-        uniform float uVortexStrength[${MAX_VORTICES}];
-        uniform float uVortexPrimary[${MAX_VORTICES}];
-        uniform int uVortexCount;
-        uniform float aspectRatio;
-        uniform float isDye;
-
-        void main () {
-          vec4 base = texture2D(uTarget, vUv);
-          vec2 totalForce = vec2(0.0);
-          float darkMul = 1.0;
-          vec3 rimGlow = vec3(0.0);
-
-          for (int i = 0; i < ${MAX_VORTICES}; i++) {
-            if (i >= uVortexCount) break;
-            float s = uVortexStrength[i];
-            float primary = uVortexPrimary[i];
-            vec2 p = vUv - uVortexPos[i];
-            p.x *= aspectRatio;
-            float d = length(p) + 0.001;
-
-            if (isDye > 0.5) {
-              float coreR = mix(0.085, 0.125, primary);
-              float hole = 1.0 - smoothstep(0.0, coreR, d) * 0.90 * s;
-              darkMul *= mix(1.0, hole, 0.22);
-              float ringDist = (d - mix(0.048, 0.068, primary)) * 32.0;
-              float rim = exp(-ringDist * ringDist) * 0.036 * s;
-              vec3 c = mix(vec3(0.28, 0.52, 0.98), vec3(0.65, 0.28, 0.98), primary);
-              rimGlow += c * rim;
-            } else {
-              vec2 inward = -normalize(p);
-              vec2 swirl = vec2(-inward.y, inward.x);
-              float falloff = exp(-d * 10.5) * s;
-              totalForce += (inward * 0.58 + swirl * 1.25) * falloff * 0.24;
-            }
-          }
-
-          if (isDye > 0.5) {
-            gl_FragColor = vec4(base.rgb * darkMul + rimGlow, 1.0);
-          } else {
-            gl_FragColor = vec4(base.xy + totalForce, 0.0, 1.0);
-          }
-        }
-      `;
-
-      const advectionFrag = `
-        precision highp float;
-        varying vec2 vUv;
-        uniform sampler2D uVelocity;
-        uniform sampler2D uSource;
-        uniform vec2 texelSize;
-        uniform float dt;
-        uniform float dissipation;
-        void main () {
-          vec2 coord = vUv - dt * texture2D(uVelocity, vUv).xy * texelSize;
-          vec4 result = dissipation * texture2D(uSource, coord);
-          gl_FragColor = result;
-        }
-      `;
-
-      const divergenceFrag = `
-        precision mediump float;
-        varying vec2 vUv;
-        varying vec2 vL;
-        varying vec2 vR;
-        varying vec2 vT;
-        varying vec2 vB;
-        uniform sampler2D uVelocity;
-        void main () {
-          float L = texture2D(uVelocity, vL).x;
-          float R = texture2D(uVelocity, vR).x;
-          float T = texture2D(uVelocity, vT).y;
-          float B = texture2D(uVelocity, vB).y;
-          float div = 0.5 * (R - L + T - B);
-          gl_FragColor = vec4(div, 0.0, 0.0, 1.0);
-        }
-      `;
-
-      const curlFrag = `
-        precision mediump float;
-        varying vec2 vUv;
-        varying vec2 vL;
-        varying vec2 vR;
-        varying vec2 vT;
-        varying vec2 vB;
-        uniform sampler2D uVelocity;
-        void main () {
-          float L = texture2D(uVelocity, vL).y;
-          float R = texture2D(uVelocity, vR).y;
-          float T = texture2D(uVelocity, vT).x;
-          float B = texture2D(uVelocity, vB).x;
-          float vorticity = R - L - T + B;
-          gl_FragColor = vec4(0.5 * vorticity, 0.0, 0.0, 1.0);
-        }
-      `;
-
-      const vorticityFrag = `
-        precision highp float;
-        varying vec2 vUv;
-        varying vec2 vL;
-        varying vec2 vR;
-        varying vec2 vT;
-        varying vec2 vB;
-        uniform sampler2D uVelocity;
-        uniform sampler2D uCurl;
-        uniform float curl;
-        uniform float dt;
-        void main () {
-          float L = texture2D(uCurl, vL).x;
-          float R = texture2D(uCurl, vR).x;
-          float T = texture2D(uCurl, vT).x;
-          float B = texture2D(uCurl, vB).x;
-          float C = texture2D(uCurl, vUv).x;
-          vec2 force = 0.5 * vec2(abs(T) - abs(B), abs(R) - abs(L));
-          force /= length(force) + 0.0001;
-          force *= curl * C;
-          force.y *= -1.0;
-          vec2 vel = texture2D(uVelocity, vUv).xy;
-          gl_FragColor = vec4(vel + force * dt, 0.0, 1.0);
-        }
-      `;
-
-      const pressureFrag = `
-        precision mediump float;
-        varying vec2 vUv;
-        varying vec2 vL;
-        varying vec2 vR;
-        varying vec2 vT;
-        varying vec2 vB;
-        uniform sampler2D uPressure;
-        uniform sampler2D uDivergence;
-        void main () {
-          float L = texture2D(uPressure, vL).x;
-          float R = texture2D(uPressure, vR).x;
-          float T = texture2D(uPressure, vT).x;
-          float B = texture2D(uPressure, vB).x;
-          float div = texture2D(uDivergence, vUv).x;
-          float pressure = (L + R + B + T - div) * 0.25;
-          gl_FragColor = vec4(pressure, 0.0, 0.0, 1.0);
-        }
-      `;
-
-      const gradientFrag = `
-        precision mediump float;
-        varying vec2 vUv;
-        varying vec2 vL;
-        varying vec2 vR;
-        varying vec2 vT;
-        varying vec2 vB;
-        uniform sampler2D uPressure;
-        uniform sampler2D uVelocity;
-        void main () {
-          float L = texture2D(uPressure, vL).x;
-          float R = texture2D(uPressure, vR).x;
-          float T = texture2D(uPressure, vT).x;
-          float B = texture2D(uPressure, vB).x;
-          vec2 vel = texture2D(uVelocity, vUv).xy;
-          vel.xy -= vec2(R - L, T - B);
-          gl_FragColor = vec4(vel, 0.0, 1.0);
-        }
-      `;
-
-      const displayFrag = `
-        precision highp float;
-        varying vec2 vUv;
-        uniform sampler2D uTexture;
-        void main () {
-          vec3 c = texture2D(uTexture, vUv).rgb;
-          // Deep obsidian gradient backdrop + crisp radial vignette
-          vec2 centered = vUv - 0.5;
-          float vig = 1.0 - dot(centered, centered) * 0.55;
-          vec3 bg = vec3(0.016, 0.022, 0.044) * vig;
-          vec3 glow = pow(max(c, 0.0), vec3(0.92)) * 1.38;
-          vec3 outCol = bg + glow;
-          outCol = outCol / (1.0 + outCol * 0.34);
-          gl_FragColor = vec4(outCol, 1.0);
-        }
-      `;
-
-      this.programs = {
-        splat: this.createProgram(baseVert, splatFrag),
-        gravity: this.createProgram(baseVert, gravityFrag),
-        advection: this.createProgram(baseVert, advectionFrag),
-        divergence: this.createProgram(baseVert, divergenceFrag),
-        curl: this.createProgram(baseVert, curlFrag),
-        vorticity: this.createProgram(baseVert, vorticityFrag),
-        pressure: this.createProgram(baseVert, pressureFrag),
-        gradient: this.createProgram(baseVert, gradientFrag),
-        display: this.createProgram(baseVert, displayFrag)
-      };
-    }
-
-    createFBO(w, h, formatSpec, filter) {
-      const gl = this.gl;
-      gl.activeTexture(gl.TEXTURE0);
-      const texture = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, formatSpec.internalFormat, w, h, 0, formatSpec.format, this.halfFloatTexType, null);
-
-      const fbo = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-      gl.viewport(0, 0, w, h);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-
-      return {
-        texture,
-        fbo,
-        width: w,
-        height: h,
-        texelSizeX: 1.0 / w,
-        texelSizeY: 1.0 / h,
-        attach: (id) => {
-          gl.activeTexture(gl.TEXTURE0 + id);
-          gl.bindTexture(gl.TEXTURE_2D, texture);
-          return id;
-        }
-      };
-    }
-
-    createDoubleFBO(w, h, formatSpec, filter) {
-      let fbo1 = this.createFBO(w, h, formatSpec, filter);
-      let fbo2 = this.createFBO(w, h, formatSpec, filter);
-      return {
-        width: w,
-        height: h,
-        texelSizeX: fbo1.texelSizeX,
-        texelSizeY: fbo1.texelSizeY,
-        get read() { return fbo1; },
-        get write() { return fbo2; },
-        swap() { const tmp = fbo1; fbo1 = fbo2; fbo2 = tmp; }
-      };
+      this.prog = { program: prog, uniforms };
     }
 
     resize() {
@@ -401,69 +233,6 @@
       const h = Math.max(2, Math.floor(this.canvas.clientHeight * dpr));
       this.canvas.width = w;
       this.canvas.height = h;
-
-      if (!this.gl) return;
-      const simW = Math.max(64, Math.floor(w * 0.25));
-      const simH = Math.max(64, Math.floor(h * 0.25));
-      const dyeW = Math.max(128, Math.floor(w * 0.5));
-      const dyeH = Math.max(128, Math.floor(h * 0.5));
-      const filter = this.supportLinear ? this.gl.LINEAR : this.gl.NEAREST;
-
-      this.velocity = this.createDoubleFBO(simW, simH, this.rgFormat, filter);
-      this.dye = this.createDoubleFBO(dyeW, dyeH, this.rgbaFormat, filter);
-      this.divergence = this.createFBO(simW, simH, this.rFormat, this.gl.NEAREST);
-      this.curl = this.createFBO(simW, simH, this.rFormat, this.gl.NEAREST);
-      this.pressure = this.createDoubleFBO(simW, simH, this.rFormat, this.gl.NEAREST);
-    }
-
-    blit(target) {
-      const gl = this.gl;
-      if (target == null) {
-        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      } else {
-        gl.viewport(0, 0, target.width, target.height);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.quadIdxBuf);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      gl.enableVertexAttribArray(0);
-      gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
-    }
-
-    use(prog, target) {
-      const gl = this.gl;
-      gl.useProgram(prog.program);
-      if (prog.uniforms.texelSize && target) {
-        gl.uniform2f(prog.uniforms.texelSize, target.texelSizeX, target.texelSizeY);
-      }
-    }
-
-    splat(x, y, dx, dy, color, radius = 0.0022) {
-      if (!this.ok) return;
-      const gl = this.gl;
-      const aspect = this.canvas.width / Math.max(1, this.canvas.height);
-
-      const pVel = this.programs.splat;
-      this.use(pVel, this.velocity);
-      gl.uniform1i(pVel.uniforms.uTarget, this.velocity.read.attach(0));
-      gl.uniform1f(pVel.uniforms.aspectRatio, aspect);
-      gl.uniform2f(pVel.uniforms.point, x, y);
-      gl.uniform3f(pVel.uniforms.color, dx, dy, 0.0);
-      gl.uniform1f(pVel.uniforms.radius, radius);
-      this.blit(this.velocity.write);
-      this.velocity.swap();
-
-      const pDye = this.programs.splat;
-      this.use(pDye, this.dye);
-      gl.uniform1i(pDye.uniforms.uTarget, this.dye.read.attach(0));
-      gl.uniform1f(pDye.uniforms.aspectRatio, aspect);
-      gl.uniform2f(pDye.uniforms.point, x, y);
-      gl.uniform3f(pDye.uniforms.color, color[0], color[1], color[2]);
-      gl.uniform1f(pDye.uniforms.radius, radius * 1.3);
-      this.blit(this.dye.write);
-      this.dye.swap();
     }
 
     updateAudioState(frame) {
@@ -477,7 +246,7 @@
         : (frame.missingPocket ? [frame.missingPocket] : []);
 
       if (list.length) {
-        this.vortices = list.slice(0, MAX_VORTICES).map((p) => ({
+        this.holes = list.slice(0, MAX_HOLES).map((p) => ({
           x: p.x ?? 0.41,
           y: 1.0 - (p.y ?? 0.48),
           strength: Math.max(0.18, p.deficit ?? 0.5),
@@ -486,140 +255,50 @@
       }
     }
 
-    uploadVortexUniforms(prog) {
-      const gl = this.gl;
-      const count = Math.min(MAX_VORTICES, this.vortices.length);
-      const posArr = new Float32Array(MAX_VORTICES * 2);
-      const strArr = new Float32Array(MAX_VORTICES);
-      const priArr = new Float32Array(MAX_VORTICES);
-
-      for (let i = 0; i < count; i++) {
-        posArr[i * 2] = this.vortices[i].x;
-        posArr[i * 2 + 1] = this.vortices[i].y;
-        strArr[i] = this.vortices[i].strength;
-        priArr[i] = this.vortices[i].primary;
-      }
-
-      gl.uniform1i(prog.uniforms.uVortexCount, count);
-      gl.uniform2fv(prog.uniforms.uVortexPos, posArr);
-      gl.uniform1fv(prog.uniforms.uVortexStrength, strArr);
-      gl.uniform1fv(prog.uniforms.uVortexPrimary, priArr);
-    }
-
     step(dt = 0.016) {
       this.time += dt;
+      this.pointer.energy *= 0.94;
+
       if (!this.ok) {
         this.stepFallback2D();
         return;
       }
 
       const gl = this.gl;
-      const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+      const u = this.prog.uniforms;
 
-      // Modern aurora palette emitters across the 4 spectral bands
-      const emitters = [
-        { x: 0.21, y: 0.36, c: [0.08, 0.56, 0.98], e: this.bands[0] },
-        { x: 0.41, y: 0.50, c: [0.36, 0.36, 0.98], e: this.bands[1] },
-        { x: 0.62, y: 0.60, c: [0.06, 0.85, 0.78], e: this.bands[2] },
-        { x: 0.80, y: 0.70, c: [0.78, 0.30, 0.98], e: this.bands[3] }
-      ];
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      gl.useProgram(this.prog.program);
 
-      emitters.forEach((em, idx) => {
-        if (em.e > 0.08) {
-          const ang = this.time * (0.9 + idx * 0.22) + idx * 1.57;
-          const vx = Math.cos(ang) * (36 + em.e * 165);
-          const vy = Math.sin(ang) * (36 + em.e * 165);
-          const intensity = em.e * (0.11 + this.rms * 0.24);
-          this.splat(
-            em.x + Math.cos(ang * 0.65) * 0.025,
-            em.y + Math.sin(ang * 0.65) * 0.025,
-            vx, vy,
-            [em.c[0] * intensity, em.c[1] * intensity, em.c[2] * intensity],
-            0.0016 + em.e * 0.0020
-          );
-        }
-      });
+      gl.uniform2f(u.uResolution, this.canvas.width, this.canvas.height);
+      gl.uniform1f(u.uTime, this.time);
+      gl.uniform1f(u.uRms, this.rms);
+      gl.uniform4f(u.uBands, this.bands[0], this.bands[1], this.bands[2], this.bands[3]);
+      gl.uniform2f(u.uPointer, this.pointer.x, this.pointer.y);
+      gl.uniform1f(u.uPointerEnergy, this.pointer.energy);
 
-      if (this.pointer.down) {
-        this.splat(this.pointer.x, this.pointer.y, this.pointer.dx * 12, this.pointer.dy * 12, [0.18, 0.78, 1.0], 0.0024);
-        this.pointer.dx *= 0.5;
-        this.pointer.dy *= 0.5;
+      const count = Math.min(MAX_HOLES, this.holes.length);
+      const posArr = new Float32Array(MAX_HOLES * 2);
+      const strArr = new Float32Array(MAX_HOLES);
+      const priArr = new Float32Array(MAX_HOLES);
+
+      for (let i = 0; i < count; i++) {
+        posArr[i * 2] = this.holes[i].x;
+        posArr[i * 2 + 1] = this.holes[i].y;
+        strArr[i] = this.holes[i].strength;
+        priArr[i] = this.holes[i].primary;
       }
 
-      // Multi-vortex gravity forces on velocity
-      const pGrav = this.programs.gravity;
-      this.use(pGrav, this.velocity);
-      gl.uniform1i(pGrav.uniforms.uTarget, this.velocity.read.attach(0));
-      gl.uniform1f(pGrav.uniforms.aspectRatio, aspect);
-      gl.uniform1f(pGrav.uniforms.isDye, 0.0);
-      this.uploadVortexUniforms(pGrav);
-      this.blit(this.velocity.write);
-      this.velocity.swap();
+      gl.uniform1i(u.uHoleCount, count);
+      gl.uniform2fv(u.uHolePos, posArr);
+      gl.uniform1fv(u.uHoleStrength, strArr);
+      gl.uniform1fv(u.uHolePrimary, priArr);
 
-      // Curl + Vorticity
-      this.use(this.programs.curl, this.velocity);
-      gl.uniform1i(this.programs.curl.uniforms.uVelocity, this.velocity.read.attach(0));
-      this.blit(this.curl);
-
-      this.use(this.programs.vorticity, this.velocity);
-      gl.uniform1i(this.programs.vorticity.uniforms.uVelocity, this.velocity.read.attach(0));
-      gl.uniform1i(this.programs.vorticity.uniforms.uCurl, this.curl.attach(1));
-      gl.uniform1f(this.programs.vorticity.uniforms.curl, 26.0);
-      gl.uniform1f(this.programs.vorticity.uniforms.dt, dt);
-      this.blit(this.velocity.write);
-      this.velocity.swap();
-
-      // Divergence + Pressure solve
-      this.use(this.programs.divergence, this.velocity);
-      gl.uniform1i(this.programs.divergence.uniforms.uVelocity, this.velocity.read.attach(0));
-      this.blit(this.divergence);
-
-      this.use(this.programs.pressure, this.pressure);
-      gl.uniform1i(this.programs.pressure.uniforms.uDivergence, this.divergence.attach(0));
-      for (let i = 0; i < 14; i++) {
-        gl.uniform1i(this.programs.pressure.uniforms.uPressure, this.pressure.read.attach(1));
-        this.blit(this.pressure.write);
-        this.pressure.swap();
-      }
-
-      // Gradient subtract
-      this.use(this.programs.gradient, this.velocity);
-      gl.uniform1i(this.programs.gradient.uniforms.uPressure, this.pressure.read.attach(0));
-      gl.uniform1i(this.programs.gradient.uniforms.uVelocity, this.velocity.read.attach(1));
-      this.blit(this.velocity.write);
-      this.velocity.swap();
-
-      // Advect velocity & dye
-      this.use(this.programs.advection, this.velocity);
-      gl.uniform1i(this.programs.advection.uniforms.uVelocity, this.velocity.read.attach(0));
-      gl.uniform1i(this.programs.advection.uniforms.uSource, this.velocity.read.attach(0));
-      gl.uniform1f(this.programs.advection.uniforms.dt, dt);
-      gl.uniform1f(this.programs.advection.uniforms.dissipation, 0.986);
-      this.blit(this.velocity.write);
-      this.velocity.swap();
-
-      this.use(this.programs.advection, this.dye);
-      gl.uniform2f(this.programs.advection.uniforms.texelSize, this.velocity.texelSizeX, this.velocity.texelSizeY);
-      gl.uniform1i(this.programs.advection.uniforms.uVelocity, this.velocity.read.attach(0));
-      gl.uniform1i(this.programs.advection.uniforms.uSource, this.dye.read.attach(1));
-      gl.uniform1f(this.programs.advection.uniforms.dt, dt);
-      gl.uniform1f(this.programs.advection.uniforms.dissipation, 0.970);
-      this.blit(this.dye.write);
-      this.dye.swap();
-
-      // Carve multi-vortex dark gravity sinks in dye buffer
-      this.use(pGrav, this.dye);
-      gl.uniform1i(pGrav.uniforms.uTarget, this.dye.read.attach(0));
-      gl.uniform1f(pGrav.uniforms.aspectRatio, aspect);
-      gl.uniform1f(pGrav.uniforms.isDye, 1.0);
-      this.uploadVortexUniforms(pGrav);
-      this.blit(this.dye.write);
-      this.dye.swap();
-
-      // Display to screen
-      this.use(this.programs.display, null);
-      gl.uniform1i(this.programs.display.uniforms.uTexture, this.dye.read.attach(0));
-      this.blit(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.quadIdxBuf);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.enableVertexAttribArray(0);
+      gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
     }
 
     stepFallback2D() {
@@ -627,50 +306,55 @@
       if (!ctx) return;
       const w = this.canvas.width;
       const h = this.canvas.height;
-      ctx.fillStyle = 'rgba(4, 6, 12, 0.16)';
+      ctx.fillStyle = '#F3F4F6';
       ctx.fillRect(0, 0, w, h);
-      const primary = this.vortices[0] || { x: 0.41, y: 0.52 };
-      const vx = primary.x * w;
-      const vy = (1.0 - primary.y) * h;
 
-      for (const p of this.particles) {
-        p.angle += p.speed * (1 + this.rms * 2.5);
-        const px = vx + Math.cos(p.angle) * p.radius * Math.min(w, h) * 0.7;
-        const py = vy + Math.sin(p.angle) * p.radius * Math.min(w, h) * 0.7;
-        ctx.fillStyle = `hsla(${p.hue}, 85%, 64%, 0.75)`;
+      ctx.strokeStyle = '#D2D6DF';
+      ctx.lineWidth = 1;
+      const step = 36;
+      for (let x = 0; x < w; x += step) {
         ctx.beginPath();
-        ctx.arc(px, py, 2.0 + this.rms * 2.2, 0, Math.PI * 2);
-        ctx.fill();
+        for (let y = 0; y <= h; y += 16) {
+          let dx = 0;
+          for (const hole of this.holes) {
+            const hx = hole.x * w;
+            const hy = (1.0 - hole.y) * h;
+            const dist = Math.hypot(x - hx, y - hy) + 24;
+            dx += ((hx - x) / dist) * (hole.strength * 2800 / (dist * 1.1));
+          }
+          if (y === 0) ctx.moveTo(x + dx, y);
+          else ctx.lineTo(x + dx, y);
+        }
+        ctx.stroke();
+      }
+      for (let y = 0; y < h; y += step) {
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 16) {
+          let dy = 0;
+          for (const hole of this.holes) {
+            const hx = hole.x * w;
+            const hy = (1.0 - hole.y) * h;
+            const dist = Math.hypot(x - hx, y - hy) + 24;
+            dy += ((hy - y) / dist) * (hole.strength * 2800 / (dist * 1.1));
+          }
+          if (x === 0) ctx.moveTo(x, y + dy);
+          else ctx.lineTo(x, y + dy);
+        }
+        ctx.stroke();
       }
     }
 
     bindPointer() {
       const updatePos = (e) => {
         const rect = this.canvas.getBoundingClientRect();
-        const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
-        const ny = 1.0 - (e.clientY - rect.top) / Math.max(1, rect.height);
-        this.pointer.dx = (nx - this.pointer.x) * 40;
-        this.pointer.dy = (ny - this.pointer.y) * 40;
-        this.pointer.x = nx;
-        this.pointer.y = ny;
+        this.pointer.x = (e.clientX - rect.left) / Math.max(1, rect.width);
+        this.pointer.y = 1.0 - (e.clientY - rect.top) / Math.max(1, rect.height);
+        this.pointer.energy = 1.0;
       };
       this.canvas.addEventListener('pointerdown', (e) => { this.pointer.down = true; updatePos(e); });
       window.addEventListener('pointerup', () => { this.pointer.down = false; });
       this.canvas.addEventListener('pointermove', (e) => { if (this.pointer.down) updatePos(e); });
     }
-  }
-
-  function halfFloatAvailable(gl, isWebGL2, type) {
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    const fmt = isWebGL2 ? gl.RGBA16F : gl.RGBA;
-    gl.texImage2D(gl.TEXTURE_2D, 0, fmt, 4, 4, 0, gl.RGBA, type, null);
-    const fbo = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
   }
 
   global.AuraFluidEngine = AuraFluidEngine;

@@ -82,13 +82,11 @@
     if (sig !== lastVortexSig) {
       lastVortexSig = sig;
       els.vortexLayer.innerHTML = pockets.map((p) => `
-        <div class="vortex-node ${p.isPrimary ? 'primary' : ''}" data-zone="${p.zone}" title="Click to target ${escapeHtml(p.zoneName)}">
-          <div class="vortex-orbit outer"></div>
-          <div class="vortex-orbit inner"></div>
-          <div class="vortex-core"></div>
+        <div class="vortex-node ${p.isPrimary ? 'primary' : ''}" data-zone="${p.zone}" title="Target ${escapeHtml(p.zoneName)}">
+          <div class="reticle-box"></div>
           <div class="vortex-chip">
-            <span class="vortex-chip-role">${p.isPrimary ? 'TARGET' : 'SPOT'}</span>
-            <span class="vortex-chip-name">${escapeHtml(p.zoneName)}</span>
+            <span class="vortex-chip-role">${p.isPrimary ? 'TARGET' : 'HOLE'}</span>
+            <span class="vortex-chip-name">${escapeHtml(p.zoneName.toUpperCase())}</span>
             <span class="vortex-chip-gap" data-gap-zone="${p.zone}">0%</span>
           </div>
         </div>
@@ -113,11 +111,11 @@
       : (frame.missingPocket ? [{ ...frame.missingPocket, isPrimary: true }] : []);
 
     renderVortexNodes(pockets);
-    els.spotsCount.textContent = String(pockets.length);
+    els.spotsCount.textContent = String(pockets.length).padStart(2, '0');
 
     if (frame.missingPocket) {
       const p = frame.missingPocket;
-      els.pocketBadge.textContent = `${p.zoneName} · ${Math.round((p.deficit || 0) * 100)}%`;
+      els.pocketBadge.textContent = `${p.zoneName.toUpperCase()} · -${Math.round((p.deficit || 0) * 100)}%`;
     }
 
     const activePrimaryZone = frame.missingPocket ? frame.missingPocket.zone : -1;
@@ -177,7 +175,7 @@
       els.scanBtn.disabled = scanning;
       els.scanBtn.textContent = scanning ? 'Scanning...' : 'Scan VST3 / AU';
 
-      els.hostedName.textContent = frame.host.loaded ? frame.host.loadedName : 'Standby';
+      els.hostedName.textContent = frame.host.loaded ? frame.host.loadedName.toUpperCase() : 'STANDBY';
       els.openEditorBtn.disabled = !frame.host.loaded;
 
       renderRecommendations(frame.host.recommendations || [], frame.host.loadedName || '');

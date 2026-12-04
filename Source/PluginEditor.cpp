@@ -97,7 +97,7 @@ AuraFieldAudioProcessorEditor::~AuraFieldAudioProcessorEditor()
 
 void AuraFieldAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff07090f));
+    g.fillAll (juce::Colour (0xfff3f4f6));
 }
 
 void AuraFieldAudioProcessorEditor::resized()
