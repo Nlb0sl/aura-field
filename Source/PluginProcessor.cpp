@@ -8,11 +8,9 @@ AuraFieldAudioProcessor::AuraFieldAudioProcessor()
       apvts (*this, nullptr, "AuraFieldState", createParameterLayout())
 {
     genreParam       = apvts.getRawParameterValue ("genre");
-    autoFillParam    = apvts.getRawParameterValue ("autoFill");
-    mixParam         = apvts.getRawParameterValue ("mix");
-    duckingParam     = apvts.getRawParameterValue ("ducking");
     sensitivityParam = apvts.getRawParameterValue ("sensitivity");
     targetZoneParam  = apvts.getRawParameterValue ("targetZone");
+    linkGroupParam   = apvts.getRawParameterValue ("linkGroup");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout AuraFieldAudioProcessor::createParameterLayout()
@@ -25,6 +23,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AuraFieldAudioProcessor::cre
         juce::StringArray { "Electronic", "Pop / R&B", "Rock", "Lo-Fi", "Cinematic" },
         0));
 
+    // Keep these legacy IDs in the state layout for older sessions and automation.
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "autoFill", 1 },
         "Auto-Fill",
@@ -54,20 +53,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout AuraFieldAudioProcessor::cre
         juce::StringArray { "Auto", "Sub Foundation", "Warmth & Body", "Presence & Lead", "Air & Shimmer" },
         0));
 
+    // The retired role parameter remains readable in projects saved before Sender became a separate plug-in.
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "linkRole", 1 }, "Link Role",
+        juce::StringArray { "Master", "Sender" }, 0));
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "linkGroup", 1 }, "Link Group",
+        juce::StringArray { "A", "B", "C", "D" }, 0));
+
     return { params.begin(), params.end() };
 }
 
 void AuraFieldAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    dryCopyBuffer.setSize (2, std::max (64, samplesPerBlock));
+    processingRate = juce::roundToInt (sampleRate);
+    transport.stop();
+    senderReceiver.publishMasterClock (transport);
     analyzer.prepare (sampleRate, samplesPerBlock);
-    subHost.prepare (sampleRate, samplesPerBlock);
 }
 
 void AuraFieldAudioProcessor::releaseResources()
 {
+    transport.stop();
+    senderReceiver.publishMasterClock (transport);
     analyzer.reset();
-    subHost.releaseResources();
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
@@ -99,25 +108,17 @@ void AuraFieldAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     analyzer.setSensitivity (sensitivityParam->load());
     analyzer.setManualTargetZone (static_cast<int> (targetZoneParam->load()) - 1);
 
-    // Keep an untouched dry copy for analysis and dynamic ducking
-    const int numSamples = buffer.getNumSamples();
-    if (dryCopyBuffer.getNumSamples() < numSamples)
-        dryCopyBuffer.setSize (2, numSamples, false, false, true);
+    const auto group = static_cast<int> (linkGroupParam->load());
+    transport.advance (group, processingRate, getPlayHead(), buffer.getNumSamples());
 
-    const int copyChannels = std::min (2, buffer.getNumChannels());
-    for (int ch = 0; ch < copyChannels; ++ch)
-        dryCopyBuffer.copyFrom (ch, 0, buffer, ch, 0, numSamples);
-    if (copyChannels == 1)
-        dryCopyBuffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
+    // The analysis plug-in is an audio pass-through.
+    analyzer.processAudio (buffer, midiMessages);
+    senderReceiver.publishMasterClock (transport);
+}
 
-    analyzer.processAudio (dryCopyBuffer, midiMessages);
-
-    const auto snapshot = analyzer.getSnapshot();
-    const bool autoFillOn = autoFillParam->load() >= 0.5f;
-    const float mix = mixParam->load();
-    const float ducking = duckingParam->load();
-
-    subHost.processAutoFill (buffer, dryCopyBuffer, snapshot, autoFillOn, mix, ducking);
+aurafield::OverlapResult AuraFieldAudioProcessor::getOverlap (const aurafield::OverlapRegion& region) const
+{
+    return senderReceiver.getOverlap (static_cast<int> (linkGroupParam->load()), region);
 }
 
 juce::AudioProcessorEditor* AuraFieldAudioProcessor::createEditor()

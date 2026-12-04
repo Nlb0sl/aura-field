@@ -1,7 +1,7 @@
 #pragma once
 
 #include "AnalyzerEngine.h"
-#include "SubHostManager.h"
+#include "SenderReceiver.h"
 #include <JuceHeader.h>
 
 class AuraFieldAudioProcessor : public juce::AudioProcessor
@@ -39,25 +39,23 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
-    aurafield::AnalyzerEngine& getAnalyzer() noexcept { return analyzer; }
-    aurafield::SubHostManager& getSubHost() noexcept { return subHost; }
 
     aurafield::AnalysisSnapshot getLatestSnapshot() const { return analyzer.getSnapshot(); }
+    aurafield::OverlapResult getOverlap (const aurafield::OverlapRegion&) const;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
     aurafield::AnalyzerEngine analyzer;
-    aurafield::SubHostManager subHost;
-    juce::AudioBuffer<float> dryCopyBuffer;
+    aurafield::sender_link::Clock transport;
+    aurafield::SenderReceiver senderReceiver;
 
     std::atomic<float>* genreParam = nullptr;
-    std::atomic<float>* autoFillParam = nullptr;
-    std::atomic<float>* mixParam = nullptr;
-    std::atomic<float>* duckingParam = nullptr;
     std::atomic<float>* sensitivityParam = nullptr;
     std::atomic<float>* targetZoneParam = nullptr;
+    std::atomic<float>* linkGroupParam = nullptr;
+    int processingRate = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AuraFieldAudioProcessor)
 };

@@ -22,6 +22,7 @@ private:
 
     AuraFieldAudioProcessor& audioProcessor;
     std::unique_ptr<juce::WebBrowserComponent> webBrowser;
+    std::optional<aurafield::OverlapRegion> overlapRegion;
     bool uiReady = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AuraFieldAudioProcessorEditor)

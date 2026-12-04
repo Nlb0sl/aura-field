@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "SpatialGrid.h"
 #include <array>
 #include <vector>
 
@@ -41,8 +42,15 @@ struct PocketRecommendation
 
 struct AnalysisSnapshot
 {
+    static constexpr size_t frequencyBands = aurafield::frequencyBands;
+    static constexpr size_t stereoLanes = aurafield::stereoLanes;
+    using SpatialGrid = aurafield::SpatialGrid;
     std::array<float, 4> bandEnergy { 0.0f, 0.0f, 0.0f, 0.0f };
     std::array<float, 4> bandDeficit { 0.0f, 0.0f, 0.0f, 0.0f };
+    std::array<float, 4> bandBalance {}; // -1 = left, +1 = right
+    std::array<float, 4> bandWidth {};
+    std::array<float, 4> bandReference {};
+    SpatialGrid spatialEnergy {};
     float rms = 0.0f;
     float spectralCentroidNorm = 0.5f;
     float spectralFlux = 0.0f;
@@ -50,7 +58,6 @@ struct AnalysisSnapshot
     bool needsSustain = true; // true -> Pad/Strings/Drone, false -> Pluck/Perc/Arp
 
     PocketRecommendation missingPocket;
-    std::vector<PocketRecommendation> activePockets; // All deficient pockets sorted by severity
     int selectedTargetZone = -1; // -1 = Auto (highest deficit), 0..3 = pinned zone
 
     int chordRoot = 0;            // 0..11 (C..B)
@@ -72,9 +79,9 @@ struct AnalysisSnapshot
 class AnalyzerEngine
 {
 public:
-    static constexpr int kFftOrder = 11;              // 2048 samples
-    static constexpr int kFftSize  = 1 << kFftOrder;  // 2048
-    static constexpr int kHopSize  = 512;
+    static constexpr int kFftOrder = spatialFftOrder;
+    static constexpr int kFftSize = spatialFftSize;
+    static constexpr int kHopSize = spatialHopSize;
 
     AnalyzerEngine();
     ~AnalyzerEngine() = default;
@@ -85,7 +92,6 @@ public:
     void setGenreProfile (GenreProfile profile);
     void setSensitivity (float sensitivity); // 0.5 .. 2.0
     void setManualTargetZone (int zoneIndex); // -1 = Auto, 0..3 = specific zone
-
     /** Feed stereo audio & optional DAW MIDI sidechain notes from processBlock. */
     void processAudio (const juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midiIn);
 
@@ -116,8 +122,12 @@ private:
 
     std::vector<float> fftTimeMid;
     std::vector<float> fftTimeSide;
+    std::array<float, kFftSize / 2 + 1> midMagnitudes {};
     std::vector<float> prevMagnitudes;
     std::array<float, 4> smoothedBands { 0.0f, 0.0f, 0.0f, 0.0f };
+    std::array<float, 4> smoothedBalance {};
+    std::array<float, 4> smoothedWidth {};
+    decltype (AnalysisSnapshot::spatialEnergy) smoothedSpatial {};
     std::array<float, 12> smoothedChroma {};
 
     // MIDI sidechain tracking

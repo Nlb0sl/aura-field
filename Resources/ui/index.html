@@ -1,163 +1,91 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="ja">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AURA FIELD — Industrial Spatial Pocket Host</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Aura Field</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="fluid-canvas"></canvas>
-
-  <!-- Frequency Axis Scale Markers -->
-  <div class="axis-markers" aria-hidden="true">
-    <span>20 HZ // SUB</span>
-    <span>150 HZ // WARMTH</span>
-    <span>1 KHZ // PRESENCE</span>
-    <span>6–16 KHZ // AIR</span>
+  <div class="instrument">
+    <header class="top">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Aura Field</div>
+      <div class="top-details">
+        <span class="source"><i aria-hidden="true"></i><span id="source">マスター入力</span></span>
+        <div class="link-controls">
+          <label><span class="sr-only">リンクグループ</span>
+            <select id="link-group">
+              <option value="0">グループ A</option><option value="1">グループ B</option>
+              <option value="2">グループ C</option><option value="3">グループ D</option>
+            </select>
+          </label>
+        </div>
+        <div class="chord"><span>Chord</span><strong id="chord">—</strong></div>
+        <button id="demo-toggle" class="quiet" type="button" aria-pressed="false" hidden>デモを一時停止</button>
+      </div>
+    </header>
+    <main class="layout">
+      <section class="field" aria-labelledby="field-title">
+        <header class="field-header">
+          <div>
+            <h1 id="field-title">音の地形</h1>
+            <p>周波数 × 左右バランス</p>
+          </div>
+          <div class="view-controls">
+            <div class="terrain-key" aria-label="地形の凡例">
+              <span lang="en"><i class="key-valley" aria-hidden="true">−</i>Valleys</span>
+              <span lang="en"><i class="key-peak" aria-hidden="true">+</i>Peaks</span>
+            </div>
+            <button id="follow" class="quiet" type="button" aria-pressed="true">自動選択</button>
+          </div>
+        </header>
+        <div class="chart">
+          <div class="stereo-axis" aria-hidden="true"><span>L</span><span>C</span><span>R</span></div>
+          <div class="stage" id="stage">
+            <div class="fallback" aria-hidden="true"></div>
+            <canvas id="field-canvas" aria-hidden="true"></canvas>
+            <div class="guides" aria-hidden="true"></div>
+            <div id="markers" class="markers" role="group" aria-label="地形上の谷と峰"></div>
+            <p id="idle" class="idle" hidden>マスターに音を流すと、地形が表示されます。</p>
+          </div>
+        </div>
+        <div id="bands" class="bands" role="group" aria-label="周波数帯域"></div>
+        <div class="height-key"><span>エネルギー 低</span><i aria-hidden="true"></i><span>高</span></div>
+      </section>
+      <aside class="detail" aria-labelledby="detail-title">
+        <div class="readout">
+          <span class="overline">選択した領域</span>
+          <h2 id="detail-title">入力待ち</h2>
+          <p id="detail-range" class="detail-range">マスター入力</p>
+          <div id="gap-readout" class="gap-readout"><strong id="deficit">—</strong><span id="detail-kind">音声を待っています</span></div>
+        </div>
+        <div class="track-panel">
+          <div class="track-heading">
+            <h3 id="tracks-title">重なっているトラック</h3>
+            <span id="link-count" class="link-count" hidden></span>
+          </div>
+          <p id="tracks-note" class="tracks-note">地形図で場所を選ぶと、その領域で同時に鳴るトラックが表示されます。</p>
+          <ul id="overlap-tracks" class="overlap-tracks" aria-labelledby="tracks-title" hidden></ul>
+        </div>
+        <div class="settings">
+          <label class="setting">
+            <span>基準プロファイル</span>
+            <select id="genre">
+              <option value="0">Electronic</option><option value="1">Pop / R&amp;B</option>
+              <option value="2">Rock</option><option value="3">Lo-fi</option><option value="4">Cinematic</option>
+            </select>
+          </label>
+          <label class="setting">
+            <span>感度</span><output id="sensitivity-value" for="sensitivity">1.00×</output>
+            <input id="sensitivity" type="range" min="0.5" max="2" step="0.01" value="1">
+          </label>
+        </div>
+      </aside>
+    </main>
   </div>
-
-  <!-- Black Hole Targeting Reticles -->
-  <div id="vortex-layer" class="vortex-layer"></div>
-
-  <!-- Top Industrial Telemetry Strip -->
-  <header class="hud-top">
-    <div class="cell brand-cell">
-      <span class="status-led"></span>
-      <span class="brand-title">AURA FIELD</span>
-      <span class="brand-rev">REV.04</span>
-    </div>
-
-    <div class="cell chord-cell">
-      <span class="cell-label">CHORD</span>
-      <span id="chord-name" class="cell-value-lg">Cm7</span>
-      <span id="chord-source" class="rect-tag">AUDIO</span>
-    </div>
-
-    <div class="cell spots-cell">
-      <span class="cell-label">BLACK HOLES</span>
-      <span id="spots-count" class="cell-value-md">02</span>
-      <span id="pocket-badge" class="rect-tag signal">WARMTH &amp; BODY · -62%</span>
-      <button id="auto-target-btn" class="rect-btn active" type="button">AUTO</button>
-    </div>
-
-    <div class="cell target-cell">
-      <label class="cell-label" for="genre-select">PROFILE</label>
-      <select id="genre-select" class="rect-select">
-        <option value="0">ELECTRONIC</option>
-        <option value="1">POP / R&amp;B</option>
-        <option value="2">ROCK</option>
-        <option value="3">LO-FI</option>
-        <option value="4">CINEMATIC</option>
-      </select>
-    </div>
-
-    <button id="demo-badge" class="cell demo-cell" type="button" title="Standalone UI Preview">DEMO</button>
-  </header>
-
-  <!-- Bottom Rectangular Instrument Rack -->
-  <main class="hud-bottom">
-    <!-- Bay 01: Spectral Zones -->
-    <section class="rack-bay zones-bay">
-      <div class="bay-head">
-        <span class="bay-title">01 // SPECTRAL POCKETS</span>
-        <span id="texture-hint" class="rect-tag">SUSTAIN</span>
-      </div>
-      <div class="zones-list">
-        <button class="zone-row" data-zone="0" type="button">
-          <div class="zone-top">
-            <span class="zone-name">SUB FOUNDATION</span>
-            <span class="zone-meta-right">
-              <span id="gap-0" class="zone-gap"></span>
-              <span class="zone-freq">20–80 HZ</span>
-            </span>
-          </div>
-          <div class="meter-track"><div id="bar-0" class="meter-fill"></div></div>
-        </button>
-
-        <button class="zone-row" data-zone="1" type="button">
-          <div class="zone-top">
-            <span class="zone-name">WARMTH &amp; BODY</span>
-            <span class="zone-meta-right">
-              <span id="gap-1" class="zone-gap"></span>
-              <span class="zone-freq">150–500 HZ</span>
-            </span>
-          </div>
-          <div class="meter-track"><div id="bar-1" class="meter-fill"></div></div>
-        </button>
-
-        <button class="zone-row" data-zone="2" type="button">
-          <div class="zone-top">
-            <span class="zone-name">PRESENCE &amp; LEAD</span>
-            <span class="zone-meta-right">
-              <span id="gap-2" class="zone-gap"></span>
-              <span class="zone-freq">1K–4K HZ</span>
-            </span>
-          </div>
-          <div class="meter-track"><div id="bar-2" class="meter-fill"></div></div>
-        </button>
-
-        <button class="zone-row" data-zone="3" type="button">
-          <div class="zone-top">
-            <span class="zone-name">AIR &amp; SHIMMER</span>
-            <span class="zone-meta-right">
-              <span id="gap-3" class="zone-gap"></span>
-              <span class="zone-freq">6K–16K HZ</span>
-            </span>
-          </div>
-          <div class="meter-track"><div id="bar-3" class="meter-fill"></div></div>
-        </button>
-      </div>
-    </section>
-
-    <!-- Bay 02: Owned Instruments Matrix -->
-    <section class="rack-bay vst-bay">
-      <div class="bay-head">
-        <span class="bay-title">02 // OWNED INSTRUMENTS</span>
-        <button id="scan-btn" class="rect-btn" type="button">SCAN VST3/AU</button>
-      </div>
-      <div id="scan-progress-wrap" class="scan-progress hidden">
-        <div id="scan-progress-bar" class="scan-progress-bar"></div>
-      </div>
-      <div id="vst-list" class="vst-grid"></div>
-    </section>
-
-    <!-- Bay 03: Sub-Host Engine -->
-    <section class="rack-bay host-bay">
-      <div class="bay-head">
-        <span class="bay-title">03 // SUB-HOST ENGINE</span>
-        <span id="hosted-name" class="hosted-badge">STANDBY</span>
-      </div>
-
-      <div class="host-controls">
-        <button id="autofill-toggle" class="power-btn" aria-pressed="false" type="button">
-          <span class="power-led"></span>
-          <span id="autofill-label">AUTO-FILL OFF</span>
-        </button>
-        <button id="open-editor-btn" class="rect-btn" disabled type="button">PLUGIN UI</button>
-      </div>
-
-      <div class="faders">
-        <label class="fader-row">
-          <span class="fader-label">MIX</span>
-          <input id="mix-slider" type="range" min="0" max="1" step="0.01" value="0.38" />
-          <span id="mix-val" class="fader-val">38%</span>
-        </label>
-        <label class="fader-row">
-          <span class="fader-label">DUCKING</span>
-          <input id="ducking-slider" type="range" min="0" max="1" step="0.01" value="0.65" />
-          <span id="ducking-val" class="fader-val">65%</span>
-        </label>
-        <label class="fader-row">
-          <span class="fader-label">DEPTH</span>
-          <input id="sens-slider" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
-          <span id="sens-val" class="fader-val">1.0X</span>
-        </label>
-      </div>
-    </section>
-  </main>
-
-  <script src="fluid.js"></script>
+  <script src="field.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

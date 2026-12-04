@@ -53,12 +53,17 @@ void AnalyzerEngine::reset()
     std::fill (sideRingBuffer.begin(), sideRingBuffer.end(), 0.0f);
     std::fill (prevMagnitudes.begin(), prevMagnitudes.end(), 0.0f);
     smoothedBands.fill (0.0f);
+    smoothedBalance.fill (0.0f);
+    smoothedWidth.fill (0.0f);
+    smoothedSpatial = {};
     smoothedChroma.fill (0.0f);
     activeMidiNotes.fill (false);
     ringWritePos = 0;
     samplesSinceLastHop = 0;
     candidateChordIndex = -1;
     candidateHoldFrames = 0;
+    const juce::SpinLock::ScopedLockType lock (snapshotLock);
+    latestSnapshot = {};
 }
 
 void AnalyzerEngine::setGenreProfile (GenreProfile profile)
@@ -159,24 +164,17 @@ void AnalyzerEngine::runAnalysisFrame()
     window.multiplyWithWindowingTable (fftTimeMid.data(), kFftSize);
     window.multiplyWithWindowingTable (fftTimeSide.data(), kFftSize);
 
-    fft.performFrequencyOnlyForwardTransform (fftTimeMid.data());
-    fft.performFrequencyOnlyForwardTransform (fftTimeSide.data());
+    fft.performRealOnlyForwardTransform (fftTimeMid.data(), true);
+    fft.performRealOnlyForwardTransform (fftTimeSide.data(), true);
 
     const int numBins = kFftSize / 2 + 1;
     const float binWidth = static_cast<float> (currentSampleRate) / static_cast<float> (kFftSize);
 
-    auto bandIndexForFreq = [] (float freq) -> int
-    {
-        if (freq >= 20.0f && freq < 80.0f)     return 0; // Sub Foundation
-        if (freq >= 150.0f && freq < 500.0f)   return 1; // Warmth & Body
-        if (freq >= 1000.0f && freq < 4000.0f) return 2; // Presence & Lead
-        if (freq >= 6000.0f && freq <= 16000.0f) return 3; // Air & Shimmer
-        return -1;
-    };
-
     std::array<float, 4> midBandSum { 0.0f, 0.0f, 0.0f, 0.0f };
     std::array<float, 4> sideBandSum { 0.0f, 0.0f, 0.0f, 0.0f };
     std::array<int, 4> bandBinCounts { 0, 0, 0, 0 };
+    std::array<float, 4> leftPower {}, rightPower {}, midPower {}, sidePower {};
+    decltype (AnalysisSnapshot::spatialEnergy) spatialPower {};
 
     float totalMag = 0.0f;
     float weightedFreqSum = 0.0f;
@@ -185,8 +183,16 @@ void AnalyzerEngine::runAnalysisFrame()
     for (int bin = 1; bin < numBins; ++bin)
     {
         const float freq = static_cast<float> (bin) * binWidth;
-        const float magM = fftTimeMid[static_cast<size_t> (bin)] / static_cast<float> (kFftSize);
-        const float magS = fftTimeSide[static_cast<size_t> (bin)] / static_cast<float> (kFftSize);
+        const auto re = static_cast<size_t> (2 * bin);
+        const float midRe = fftTimeMid[re];
+        const float midIm = fftTimeMid[re + 1];
+        const float sideRe = fftTimeSide[re];
+        const float sideIm = fftTimeSide[re + 1];
+        const float powerM = midRe * midRe + midIm * midIm;
+        const float powerS = sideRe * sideRe + sideIm * sideIm;
+        const float magM = std::sqrt (powerM) / static_cast<float> (kFftSize);
+        const float magS = std::sqrt (powerS) / static_cast<float> (kFftSize);
+        midMagnitudes[static_cast<size_t> (bin)] = std::sqrt (powerM);
         const float magTotal = magM + magS;
 
         totalMag += magTotal;
@@ -197,12 +203,23 @@ void AnalyzerEngine::runAnalysisFrame()
             fluxSum += diff;
         prevMagnitudes[static_cast<size_t> (bin)] = magTotal;
 
-        const int zone = bandIndexForFreq (freq);
+        const int zone = spatialBand (freq);
         if (zone >= 0)
         {
-            midBandSum[static_cast<size_t> (zone)] += magM;
-            sideBandSum[static_cast<size_t> (zone)] += magS;
-            ++bandBinCounts[static_cast<size_t> (zone)];
+            const auto index = static_cast<size_t> (zone);
+            midBandSum[index] += magM;
+            sideBandSum[index] += magS;
+            ++bandBinCounts[index];
+
+            // L = M + S and R = M - S in the frequency domain.
+            const float cross = 2.0f * (midRe * sideRe + midIm * sideIm);
+            const float left = juce::jmax (0.0f, powerM + powerS + cross);
+            const float right = juce::jmax (0.0f, powerM + powerS - cross);
+            leftPower[index] += left;
+            rightPower[index] += right;
+            midPower[index] += powerM;
+            sidePower[index] += powerS;
+            addStereoPower (spatialPower[index], left, right);
         }
     }
 
@@ -211,9 +228,22 @@ void AnalyzerEngine::runAnalysisFrame()
     std::array<float, 4> sideNorm {};
     for (int b = 0; b < 4; ++b)
     {
-        const float count = static_cast<float> (std::max (1, bandBinCounts[static_cast<size_t> (b)]));
-        const float avgM = midBandSum[static_cast<size_t> (b)] / count;
-        const float avgS = sideBandSum[static_cast<size_t> (b)] / count;
+        const auto index = static_cast<size_t> (b);
+        const float count = static_cast<float> (std::max (1, bandBinCounts[index]));
+        const float avgM = midBandSum[index] / count;
+        const float avgS = sideBandSum[index] / count;
+        const float balance = (rightPower[index] - leftPower[index])
+                              / juce::jmax (1e-8f, leftPower[index] + rightPower[index]);
+        const float width = sidePower[index] / juce::jmax (1e-8f, midPower[index] + sidePower[index]);
+        smoothedBalance[index] += 0.18f * (balance - smoothedBalance[index]);
+        smoothedWidth[index] += 0.18f * (width - smoothedWidth[index]);
+        for (size_t lane = 0; lane < AnalysisSnapshot::stereoLanes; ++lane)
+        {
+            const float amplitude = std::sqrt (spatialPower[index][lane]) / static_cast<float> (kFftSize);
+            const float height = juce::jlimit (0.0f, 1.0f,
+                std::log1p (amplitude * 31.0f * analysisSensitivity) / std::log1p (12.0f));
+            smoothedSpatial[index][lane] += 0.18f * (height - smoothedSpatial[index][lane]);
+        }
 
         // Apply gentle log compression for visual & comparison stability
         midNorm[static_cast<size_t> (b)] = juce::jlimit (0.0f, 1.0f, std::log1p (avgM * 180.0f * analysisSensitivity) / 3.2f);
@@ -224,7 +254,7 @@ void AnalyzerEngine::runAnalysisFrame()
     const float centroidNorm = juce::jlimit (0.0f, 1.0f, (std::log10 (std::max (40.0f, centroidHz)) - 1.6f) / 2.4f);
     const float fluxNorm = juce::jlimit (0.0f, 1.0f, fluxSum * 12.0f);
 
-    updateChromagramAndChord (fftTimeMid.data(), numBins);
+    updateChromagramAndChord (midMagnitudes.data(), numBins);
 
     {
         const juce::SpinLock::ScopedLockType lock (snapshotLock);
@@ -232,6 +262,9 @@ void AnalyzerEngine::runAnalysisFrame()
         latestSnapshot.spectralCentroidNorm = centroidNorm;
         latestSnapshot.spectralFlux = fluxNorm;
         latestSnapshot.stereoWidth = stereoRatio;
+        latestSnapshot.bandBalance = smoothedBalance;
+        latestSnapshot.bandWidth = smoothedWidth;
+        latestSnapshot.spatialEnergy = smoothedSpatial;
         latestSnapshot.needsSustain = (fluxNorm < 0.28f) || (latestSnapshot.rms < 0.18f);
     }
 
@@ -405,23 +438,6 @@ void AnalyzerEngine::updatePocketScoring (const std::array<float, 4>& midEnergie
         needsSustainNow = latestSnapshot.needsSustain;
     }
 
-    // Collect all deficient spots (multi-pocket support), sorted by deficit descending
-    std::vector<PocketRecommendation> spots;
-    constexpr float kSpotThreshold = 0.20f;
-    for (int i = 0; i < 4; ++i)
-    {
-        if (deficits[static_cast<size_t> (i)] >= kSpotThreshold)
-            spots.push_back (buildPocketRecommendation (static_cast<PocketZone> (i), deficits[static_cast<size_t> (i)], needsSustainNow));
-    }
-
-    if (spots.empty())
-        spots.push_back (buildPocketRecommendation (static_cast<PocketZone> (worstZone), maxDeficit, needsSustainNow));
-
-    std::sort (spots.begin(), spots.end(), [] (const PocketRecommendation& a, const PocketRecommendation& b)
-    {
-        return a.deficit > b.deficit;
-    });
-
     const int activeZoneIdx = (manualTargetZone >= 0 && manualTargetZone <= 3) ? manualTargetZone : worstZone;
     const auto primaryPocket = buildPocketRecommendation (static_cast<PocketZone> (activeZoneIdx),
                                                           deficits[static_cast<size_t> (activeZoneIdx)],
@@ -430,8 +446,8 @@ void AnalyzerEngine::updatePocketScoring (const std::array<float, 4>& midEnergie
     const juce::SpinLock::ScopedLockType lock (snapshotLock);
     latestSnapshot.bandEnergy = smoothedBands;
     latestSnapshot.bandDeficit = deficits;
+    latestSnapshot.bandReference = targets;
     latestSnapshot.missingPocket = primaryPocket;
-    latestSnapshot.activePockets = std::move (spots);
     latestSnapshot.selectedTargetZone = manualTargetZone;
 }
 

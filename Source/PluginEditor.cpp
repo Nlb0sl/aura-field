@@ -19,6 +19,23 @@ std::vector<std::byte> toByteVector (const char* data, int size)
     std::memcpy (vec.data(), data, static_cast<size_t> (size));
     return vec;
 }
+
+const char* overlapStatus (aurafield::OverlapResult::Status status)
+{
+    using Status = aurafield::OverlapResult::Status;
+    switch (status)
+    {
+        case Status::noSenders: return "noSenders";
+        case Status::stopped:   return "stopped";
+        case Status::noClock:   return "noClock";
+        case Status::waiting:   return "waiting";
+        case Status::quiet:     return "quiet";
+        case Status::separate:  return "separate";
+        case Status::single:    return "single";
+        case Status::overlap:   return "overlap";
+    }
+    return "waiting";
+}
 } // namespace
 
 AuraFieldAudioProcessorEditor::AuraFieldAudioProcessorEditor (AuraFieldAudioProcessor& p)
@@ -31,63 +48,37 @@ AuraFieldAudioProcessorEditor::AuraFieldAudioProcessorEditor (AuraFieldAudioProc
     auto options = juce::WebBrowserComponent::Options{}
         .withNativeIntegrationEnabled()
         .withResourceProvider ([this] (const juce::String& url) { return provideResource (url); })
-        .withNativeFunction ("uiReady", [this] (const juce::Array<juce::var>&,
-                                                juce::WebBrowserComponent::NativeFunctionCompletion complete)
+        .withEventListener ("auraUiReady", [this] (juce::var)
         {
             uiReady = true;
-            complete (buildStatePayload());
+            timerCallback();
         })
-        .withNativeFunction ("scanPlugins", [this] (const juce::Array<juce::var>&,
-                                                    juce::WebBrowserComponent::NativeFunctionCompletion complete)
+        .withEventListener ("auraSetParameter", [this] (juce::var payload)
         {
-            audioProcessor.getSubHost().startBackgroundScan();
-            complete (true);
+            const auto id = payload.getProperty ("id", {}).toString();
+            if (id == "genre" || id == "sensitivity" || id == "linkGroup")
+                setParamFromUi (id, static_cast<float> (payload.getProperty ("value", 0.0)));
         })
-        .withNativeFunction ("loadPlugin", [this] (const juce::Array<juce::var>& args,
-                                                   juce::WebBrowserComponent::NativeFunctionCompletion complete)
+        .withEventListener ("auraOverlapRegion", [this] (juce::var payload)
         {
-            if (args.isEmpty())
+            const auto band = static_cast<int> (payload.getProperty ("band", -1));
+            const auto first = static_cast<int> (payload.getProperty ("firstLane", -1));
+            const auto last = static_cast<int> (payload.getProperty ("lastLane", -1));
+            if (band < 0 || first < 0 || last < first || band >= static_cast<int> (aurafield::AnalysisSnapshot::frequencyBands)
+                || last >= static_cast<int> (aurafield::AnalysisSnapshot::stereoLanes))
             {
-                complete ("Missing plugin identifier");
+                overlapRegion.reset();
                 return;
             }
-
-            const juce::String identifier = args[0].toString();
-            audioProcessor.getSubHost().loadPluginAsync (
-                identifier,
-                [complete = std::move (complete)] (bool ok, const juce::String& info) mutable
-                {
-                    auto* obj = new juce::DynamicObject();
-                    obj->setProperty ("ok", ok);
-                    obj->setProperty ("info", info);
-                    complete (juce::var (obj));
-                });
-        })
-        .withNativeFunction ("unloadPlugin", [this] (const juce::Array<juce::var>&,
-                                                     juce::WebBrowserComponent::NativeFunctionCompletion complete)
-        {
-            audioProcessor.getSubHost().unloadPlugin();
-            complete (true);
-        })
-        .withNativeFunction ("openPluginEditor", [this] (const juce::Array<juce::var>&,
-                                                         juce::WebBrowserComponent::NativeFunctionCompletion complete)
-        {
-            audioProcessor.getSubHost().openHostedPluginEditor();
-            complete (true);
-        })
-        .withNativeFunction ("setParam", [this] (const juce::Array<juce::var>& args,
-                                                 juce::WebBrowserComponent::NativeFunctionCompletion complete)
-        {
-            if (args.size() >= 2)
-                setParamFromUi (args[0].toString(), static_cast<float> (args[1]));
-            complete (true);
+            overlapRegion = aurafield::OverlapRegion { static_cast<size_t> (band), static_cast<size_t> (first),
+                                                       static_cast<size_t> (last) };
         });
 
     webBrowser = std::make_unique<juce::WebBrowserComponent> (options);
     addAndMakeVisible (webBrowser.get());
     webBrowser->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
-    startTimerHz (60);
+    startTimerHz (30);
 }
 
 AuraFieldAudioProcessorEditor::~AuraFieldAudioProcessorEditor()
@@ -97,7 +88,7 @@ AuraFieldAudioProcessorEditor::~AuraFieldAudioProcessorEditor()
 
 void AuraFieldAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xfff3f4f6));
+    g.fillAll (juce::Colour (0xff101918));
 }
 
 void AuraFieldAudioProcessorEditor::resized()
@@ -128,7 +119,6 @@ void AuraFieldAudioProcessorEditor::setParamFromUi (const juce::String& paramId,
 juce::var AuraFieldAudioProcessorEditor::buildStatePayload() const
 {
     const auto snapshot = audioProcessor.getLatestSnapshot();
-    const auto& subHost = audioProcessor.getSubHost();
     const auto& apvts = audioProcessor.getApvts();
 
     auto* root = new juce::DynamicObject();
@@ -138,36 +128,19 @@ juce::var AuraFieldAudioProcessorEditor::buildStatePayload() const
     root->setProperty ("stereoWidth", snapshot.stereoWidth);
     root->setProperty ("needsSustain", snapshot.needsSustain);
 
-    juce::Array<juce::var> energyArr;
-    juce::Array<juce::var> deficitArr;
+    juce::Array<juce::var> referenceArr;
+    juce::Array<juce::var> spatialArr;
     for (int i = 0; i < 4; ++i)
     {
-        energyArr.add (snapshot.bandEnergy[static_cast<size_t> (i)]);
-        deficitArr.add (snapshot.bandDeficit[static_cast<size_t> (i)]);
+        const auto index = static_cast<size_t> (i);
+        referenceArr.add (snapshot.bandReference[index]);
+        juce::Array<juce::var> row;
+        for (const auto energy : snapshot.spatialEnergy[index])
+            row.add (energy);
+        spatialArr.add (juce::var (row));
     }
-    root->setProperty ("bandEnergy", energyArr);
-    root->setProperty ("bandDeficit", deficitArr);
-
-    auto makePocketVar = [] (const aurafield::PocketRecommendation& p, bool isPrimary) -> juce::var
-    {
-        auto* obj = new juce::DynamicObject();
-        obj->setProperty ("zone", static_cast<int> (p.zone));
-        obj->setProperty ("zoneName", p.zoneName);
-        obj->setProperty ("freqRange", p.freqRangeLabel);
-        obj->setProperty ("preferredTag", p.preferredTag);
-        obj->setProperty ("deficit", p.deficit);
-        obj->setProperty ("x", p.centerX);
-        obj->setProperty ("y", p.centerY);
-        obj->setProperty ("isPrimary", isPrimary);
-        return juce::var (obj);
-    };
-
-    root->setProperty ("missingPocket", makePocketVar (snapshot.missingPocket, true));
-
-    juce::Array<juce::var> pocketsArr;
-    for (const auto& p : snapshot.activePockets)
-        pocketsArr.add (makePocketVar (p, p.zone == snapshot.missingPocket.zone));
-    root->setProperty ("missingPockets", pocketsArr);
+    root->setProperty ("bandReference", referenceArr);
+    root->setProperty ("spatialEnergy", spatialArr);
 
     auto* chordObj = new juce::DynamicObject();
     chordObj->setProperty ("name", snapshot.chordName);
@@ -177,38 +150,36 @@ juce::var AuraFieldAudioProcessorEditor::buildStatePayload() const
 
     auto* paramsObj = new juce::DynamicObject();
     paramsObj->setProperty ("genre", static_cast<int> (*apvts.getRawParameterValue ("genre")));
-    paramsObj->setProperty ("autoFill", *apvts.getRawParameterValue ("autoFill") >= 0.5f);
-    paramsObj->setProperty ("mix", *apvts.getRawParameterValue ("mix"));
-    paramsObj->setProperty ("ducking", *apvts.getRawParameterValue ("ducking"));
-    paramsObj->setProperty ("sensitivity", *apvts.getRawParameterValue ("sensitivity"));
-    paramsObj->setProperty ("targetZone", static_cast<int> (*apvts.getRawParameterValue ("targetZone")));
+    paramsObj->setProperty ("sensitivity", apvts.getRawParameterValue ("sensitivity")->load());
+    const auto group = static_cast<int> (apvts.getRawParameterValue ("linkGroup")->load());
+    paramsObj->setProperty ("linkGroup", group);
     root->setProperty ("params", juce::var (paramsObj));
-
-    auto* hostObj = new juce::DynamicObject();
-    hostObj->setProperty ("scanning", subHost.isScanning());
-    hostObj->setProperty ("scanProgress", subHost.getScanProgress());
-    hostObj->setProperty ("loaded", subHost.hasLoadedPlugin());
-    hostObj->setProperty ("loadedName", subHost.getLoadedPluginName());
-
-    // Include recommendations cleanly without scanning overhead on every tick
-    juce::Array<juce::var> recArray;
-    const auto recs = subHost.getRecommendations (snapshot.missingPocket, 6);
-    for (const auto& r : recs)
+    if (overlapRegion)
     {
-        auto* rObj = new juce::DynamicObject();
-        rObj->setProperty ("id", r.identifier);
-        rObj->setProperty ("name", r.name);
-        rObj->setProperty ("manufacturer", r.manufacturer);
-        rObj->setProperty ("format", r.formatName);
-        rObj->setProperty ("score", r.matchScore);
-        juce::Array<juce::var> tagsArr;
-        for (const auto& t : r.tags)
-            tagsArr.add (t);
-        rObj->setProperty ("tags", tagsArr);
-        recArray.add (juce::var (rObj));
+        const auto region = *overlapRegion;
+        const auto result = audioProcessor.getOverlap (region);
+        auto* overlap = new juce::DynamicObject();
+        overlap->setProperty ("key", juce::String (static_cast<int> (region.band)) + ":" + juce::String (static_cast<int> (region.firstLane))
+                                      + ":" + juce::String (static_cast<int> (region.lastLane)));
+        overlap->setProperty ("status", overlapStatus (result.status));
+        overlap->setProperty ("group", group);
+        overlap->setProperty ("connected", result.connected);
+        overlap->setProperty ("synced", result.synced);
+        juce::Array<juce::var> items;
+        for (const auto& track : result.tracks)
+        {
+            auto* item = new juce::DynamicObject();
+            item->setProperty ("id", track.id);
+            item->setProperty ("name", track.name);
+            const auto colour = track.colour.isTransparent() ? juce::String()
+                : "#" + juce::String::toHexString (static_cast<int> (track.colour.getARGB() & 0xffffffu)).paddedLeft ('0', 6);
+            item->setProperty ("colour", colour);
+            item->setProperty ("share", track.share);
+            items.add (juce::var (item));
+        }
+        overlap->setProperty ("tracks", items);
+        root->setProperty ("overlap", juce::var (overlap));
     }
-    hostObj->setProperty ("recommendations", recArray);
-    root->setProperty ("host", juce::var (hostObj));
 
     return juce::var (root);
 }
@@ -235,10 +206,10 @@ std::optional<juce::WebBrowserComponent::Resource> AuraFieldAudioProcessorEditor
         };
     }
 
-    if (cleanPath == "fluid.js")
+    if (cleanPath == "field.js")
     {
         return juce::WebBrowserComponent::Resource {
-            toByteVector (BinaryData::fluid_js, BinaryData::fluid_jsSize),
+            toByteVector (BinaryData::field_js, BinaryData::field_jsSize),
             getMimeTypeForPath (".js")
         };
     }

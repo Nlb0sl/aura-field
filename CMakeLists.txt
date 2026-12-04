@@ -13,12 +13,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # (no GPL-3.0 dependencies). Turn ON if you want to link adamstark/Gist and
 # adamstark/Chord-Detector-and-Chromagram directly via FetchContent (GPL-3.0).
 option(AURA_USE_GPL_ANALYZERS "Use adamstark/Gist and Chord-Detector (GPL-3.0) instead of built-in MIT DSP" OFF)
+option(AURA_BUILD_TESTS "Build the sender integration tests" OFF)
 
 # Build Standalone + VST3 (+ AU on macOS)
 if(APPLE)
     set(AURA_PLUGIN_FORMATS VST3 AU Standalone)
+    set(AURA_SENDER_FORMATS VST3 AU)
 else()
     set(AURA_PLUGIN_FORMATS VST3 Standalone)
+    set(AURA_SENDER_FORMATS VST3)
 endif()
 
 include(FetchContent)
@@ -82,15 +85,30 @@ juce_add_plugin(AuraField
 
 juce_generate_juce_header(AuraField)
 
+juce_add_plugin(AuraFieldSender
+    COMPANY_NAME "AuraFieldAudio"
+    COMPANY_WEBSITE "https://github.com/nlb0sl/aura-field"
+    BUNDLE_ID "com.aurafield.sender"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    PLUGIN_MANUFACTURER_CODE AuFd
+    PLUGIN_CODE AuFs
+    FORMATS ${AURA_SENDER_FORMATS}
+    PRODUCT_NAME "AURA FIELD Sender"
+)
+juce_generate_juce_header(AuraFieldSender)
+
 # -----------------------------------------------------------------------------
-# Embedded Web UI & Plugin Dictionary Resources
+# Embedded Web UI
 # -----------------------------------------------------------------------------
 juce_add_binary_data(AuraFieldAssets
     SOURCES
-        Resources/plugin_dictionary.json
         Resources/ui/index.html
         Resources/ui/style.css
-        Resources/ui/fluid.js
+        Resources/ui/field.js
         Resources/ui/app.js
 )
 
@@ -105,9 +123,35 @@ target_sources(AuraField
         Source/PluginEditor.h
         Source/AnalyzerEngine.cpp
         Source/AnalyzerEngine.h
-        Source/SubHostManager.cpp
-        Source/SubHostManager.h
+        Source/SenderLink.cpp
+        Source/SenderLink.h
+        Source/SenderReceiver.cpp
+        Source/SenderReceiver.h
+        Source/SpatialGrid.h
 )
+
+target_sources(AuraFieldSender PRIVATE
+    Source/SenderFactory.cpp
+    Source/SenderProcessor.cpp
+    Source/SenderProcessor.h
+    Source/SenderLink.cpp
+    Source/SenderLink.h
+    Source/SenderPublisher.cpp
+    Source/SenderPublisher.h
+    Source/SpatialGrid.h
+)
+target_compile_definitions(AuraFieldSender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(AuraFieldSender PRIVATE
+    juce::juce_audio_processors
+    juce::juce_dsp
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags
+)
+if(APPLE)
+    # JUCE lists system frameworks for all GUI modules, even with the web view disabled.
+    target_link_options(AuraFieldSender INTERFACE "LINKER:-dead_strip_dylibs")
+endif()
 
 target_include_directories(AuraField
     PRIVATE
@@ -133,8 +177,6 @@ target_compile_definitions(AuraField
         JUCE_WEB_BROWSER=1
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
-        JUCE_PLUGINHOST_VST3=1
-        JUCE_PLUGINHOST_AU=$<BOOL:${APPLE}>
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )
 
@@ -162,3 +204,16 @@ target_link_libraries(AuraField
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+if(AURA_BUILD_TESTS)
+    enable_testing()
+    add_executable(AuraFieldSenderTests
+        tests/SenderOverlapTests.cpp
+        Source/SenderProcessor.cpp
+        Source/SenderPublisher.cpp
+    )
+    target_include_directories(AuraFieldSenderTests PRIVATE "$<TARGET_PROPERTY:AuraField,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(AuraFieldSenderTests PRIVATE "$<TARGET_PROPERTY:AuraField,COMPILE_DEFINITIONS>")
+    target_link_libraries(AuraFieldSenderTests PRIVATE AuraField)
+    add_test(NAME aura_sender_overlap COMMAND AuraFieldSenderTests)
+endif()
