@@ -11,36 +11,26 @@
 <body>
   <div class="instrument">
     <header class="top">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Aura Field</div>
+      <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>Aura Field</h1>
       <div class="top-details">
+        <label class="profile-control">
+          <span>曲調</span>
+          <select id="genre">
+            <option value="0">Electronic</option><option value="1">Pop / R&amp;B</option>
+            <option value="2">Rock</option><option value="3">Lo-fi</option><option value="4">Cinematic</option>
+          </select>
+        </label>
         <span class="source"><i aria-hidden="true"></i><span id="source">マスター入力</span></span>
-        <div class="link-controls">
-          <label><span class="sr-only">リンクグループ</span>
-            <select id="link-group">
-              <option value="0">グループ A</option><option value="1">グループ B</option>
-              <option value="2">グループ C</option><option value="3">グループ D</option>
-            </select>
-          </label>
-        </div>
+        <select id="link-group" aria-label="リンクグループ">
+          <option value="0">グループ A</option><option value="1">グループ B</option>
+          <option value="2">グループ C</option><option value="3">グループ D</option>
+        </select>
         <div class="chord"><span>Chord</span><strong id="chord">—</strong></div>
         <button id="demo-toggle" class="quiet" type="button" aria-pressed="false" hidden>デモを一時停止</button>
       </div>
     </header>
     <main class="layout">
-      <section class="field" aria-labelledby="field-title">
-        <header class="field-header">
-          <div>
-            <h1 id="field-title">音の地形</h1>
-            <p>周波数 × 左右バランス</p>
-          </div>
-          <div class="view-controls">
-            <div class="terrain-key" aria-label="地形の凡例">
-              <span lang="en"><i class="key-valley" aria-hidden="true">−</i>Valleys</span>
-              <span lang="en"><i class="key-peak" aria-hidden="true">+</i>Peaks</span>
-            </div>
-            <button id="follow" class="quiet" type="button" aria-pressed="true">自動選択</button>
-          </div>
-        </header>
+      <section class="field" aria-label="周波数と左右バランス">
         <div class="chart">
           <div class="stereo-axis" aria-hidden="true"><span>L</span><span>C</span><span>R</span></div>
           <div class="stage" id="stage">
@@ -48,7 +38,6 @@
             <canvas id="field-canvas" aria-hidden="true"></canvas>
             <div class="guides" aria-hidden="true"></div>
             <div id="markers" class="markers" role="group" aria-label="地形上の谷と峰"></div>
-            <p id="idle" class="idle" hidden>マスターに音を流すと、地形が表示されます。</p>
           </div>
         </div>
         <div id="bands" class="bands" role="group" aria-label="周波数帯域"></div>
@@ -56,27 +45,19 @@
       </section>
       <aside class="detail" aria-labelledby="detail-title">
         <div class="readout">
-          <span class="overline">選択した領域</span>
           <h2 id="detail-title">入力待ち</h2>
-          <p id="detail-range" class="detail-range">マスター入力</p>
-          <div id="gap-readout" class="gap-readout"><strong id="deficit">—</strong><span id="detail-kind">音声を待っています</span></div>
+          <p id="detail-range" class="detail-range" hidden></p>
+          <div id="gap-readout" class="gap-readout" hidden><strong id="deficit">—</strong><span id="detail-kind"></span></div>
         </div>
         <div class="track-panel">
           <div class="track-heading">
             <h3 id="tracks-title">重なっているトラック</h3>
             <span id="link-count" class="link-count" hidden></span>
           </div>
-          <p id="tracks-note" class="tracks-note">地形図で場所を選ぶと、その領域で同時に鳴るトラックが表示されます。</p>
+          <p id="tracks-note" class="tracks-note">帯域名かマーカーを選んでください。</p>
           <ul id="overlap-tracks" class="overlap-tracks" aria-labelledby="tracks-title" hidden></ul>
         </div>
         <div class="settings">
-          <label class="setting">
-            <span>基準プロファイル</span>
-            <select id="genre">
-              <option value="0">Electronic</option><option value="1">Pop / R&amp;B</option>
-              <option value="2">Rock</option><option value="3">Lo-fi</option><option value="4">Cinematic</option>
-            </select>
-          </label>
           <label class="setting">
             <span>感度</span><output id="sensitivity-value" for="sensitivity">1.00×</output>
             <input id="sensitivity" type="range" min="0.5" max="2" step="0.01" value="1">

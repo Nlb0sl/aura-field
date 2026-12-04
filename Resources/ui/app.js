@@ -27,7 +27,6 @@
   const genre = id('genre');
   const sensitivity = id('sensitivity');
   const linkGroup = id('link-group');
-  const follow = id('follow');
   const demoToggle = id('demo-toggle');
   const markerLayer = id('markers');
   const paint = window.createSoundField(id('field-canvas'), document.querySelector('.fallback'));
@@ -38,8 +37,7 @@
   const height = grid();
   const accents = { valley: grid(), peak: grid() };
   let frame = {};
-  let pinned = null;
-  let followed = null;
+  let selection = null;
   let tracks = [];
   let paused = false;
   let lastRequest = null;
@@ -59,8 +57,7 @@
     button.className = 'band';
     button.append(label(band.name, 'band-name'), label(band.range, 'band-range'));
     button.addEventListener('click', () => {
-      pinned = bestTrack(tracks.filter((track) => track.band === index))
-        ?? { band: index, lane: null };
+      selection = { band: index, lane: null };
     });
     id('bands').append(button);
     return button;
@@ -75,12 +72,11 @@
     }
   }
 
-  function regionFromRun(band, kind, start, end, amounts, differences) {
+  function regionFromRun(band, kind, start, end, amounts) {
     const spread = amounts.slice(start, end + 1);
     const weight = spread.reduce((total, amount) => total + amount, 0);
     const centre = spread.reduce((total, amount, i) => total + (start + i) * amount, 0) / weight;
-    const impact = Math.max(...differences.slice(start, end + 1));
-    return { band, kind, start, end, lane: centre, amount: Math.max(...spread), impact };
+    return { band, kind, start, end, lane: centre, amount: Math.max(...spread) };
   }
 
   function findRegions() {
@@ -93,15 +89,15 @@
       const valleys = targets.map((target, lane) => target >= .14 ? clamp(valleyDepth[lane] / target) : 0);
       const peaks = targets.map((target, lane) => row[lane] >= .60 && peakHeight[lane] >= .17
         ? peakHeight[lane] / Math.max(.14, target) : 0);
-      for (const [kind, amounts, differences, threshold] of [
-        ['valley', valleys, valleyDepth, .42], ['peak', peaks, peakHeight, .30]
+      for (const [kind, amounts, threshold] of [
+        ['valley', valleys, .42], ['peak', peaks, .30]
       ]) {
         let start = -1;
         for (let lane = 0; lane <= 5; lane++) {
           if (lane < 5 && amounts[lane] >= threshold) {
             if (start < 0) start = lane;
           } else if (start >= 0) {
-            regions.push(regionFromRun(index, kind, start, lane - 1, amounts, differences));
+            regions.push(regionFromRun(index, kind, start, lane - 1, amounts));
             start = -1;
           }
         }
@@ -135,7 +131,6 @@
       track.end = region.end;
       track.lane += (region.lane - track.lane) * .35;
       track.amount = region.amount;
-      track.impact = region.impact;
       track.lastSeen = now;
       track.established ||= now - track.firstSeen >= settleMs;
       track.present = true;
@@ -147,19 +142,11 @@
       tracks.push({ ...region, firstSeen: now, lastSeen: now, established: false, present: true });
     });
     tracks = tracks.filter((track) => {
-      if (track === pinned || track.present || now - track.lastSeen < fadeMs) return true;
+      if (track === selection || track.present || now - track.lastSeen < fadeMs) return true;
       if (track.marker === document.activeElement) bandButtons[track.band].focus();
       track.marker?.remove();
       return false;
     });
-  }
-
-  function bestTrack(list) {
-    let best = null;
-    list.forEach((track) => {
-      if (track.established && track.present && (!best || track.impact > best.impact)) best = track;
-    });
-    return best;
   }
 
   function location(track) {
@@ -186,7 +173,7 @@
         marker.dataset.kind = track.kind;
         marker.style.left = (track.band + .5) * 25 + '%';
         track.marker = marker;
-        marker.addEventListener('click', () => { pinned = track; });
+        marker.addEventListener('click', () => { selection = track; });
         markerLayer.append(marker);
       }
       const marker = track.marker;
@@ -208,23 +195,27 @@
 
   function renderReadout(track, silent, now) {
     const band = bands[track?.band];
-    const place = track ? location(track) : '';
-    const range = band ? [band.range, place].filter(Boolean).join(' · ') : 'マスター入力';
-    const present = Boolean(track?.established && track.present);
-    const valley = track?.kind === 'valley';
-    const settled = track?.lastSeen && (track.supplanted || now - track.lastSeen >= fadeMs);
-    id('gap-readout').dataset.kind = silent || settled ? '' : track?.kind ?? '';
     const heading = id('detail-title');
-    const headingLanguage = !silent && band ? 'en' : 'ja';
-    if (heading.lang !== headingLanguage) heading.lang = headingLanguage;
-    setText(heading, silent ? '入力待ち' : band?.title ?? '目立つ谷や峰はありません');
-    setText(id('detail-range'), silent ? 'マスター入力' : range);
-    setText(id('deficit'), !silent && present ? (valley ? '−' : '+') + Math.round(track.amount * 100) + '%' : '—');
-    setText(id('detail-kind'), silent ? '音声を待っています' : present
-      ? (valley ? 'Valley · 基準より少ない' : 'Peak · 基準より多い')
+    const range = id('detail-range');
+    const gap = id('gap-readout');
+    const language = band ? 'en' : 'ja';
+    if (heading.lang !== language) heading.lang = language;
+    setText(heading, band?.title ?? (silent ? '入力待ち' : '領域を選択'));
+    range.hidden = !band;
+    if (band) setText(range, [band.range, location(track)].filter(Boolean).join(' · '));
+
+    gap.hidden = !track?.kind || silent;
+    if (gap.hidden) return;
+
+    const present = track.established && track.present;
+    const valley = track.kind === 'valley';
+    const settled = track.supplanted || now - track.lastSeen >= fadeMs;
+    gap.dataset.kind = settled ? '' : track.kind;
+    setText(id('deficit'), present ? (valley ? '−' : '+') + Math.round(track.amount * 100) + '%' : '—');
+    setText(id('detail-kind'), present
+      ? (valley ? 'Valley' : 'Peak')
       : settled ? (valley ? 'いまは埋まっています' : 'いまは落ち着いています')
       : '解析中');
-
   }
 
   function selectedRegion(track) {
@@ -291,7 +282,7 @@
     const report = region && candidate?.key === key && candidate.group === group ? candidate : null;
     setText(heading, report?.status === 'single' ? 'この領域のトラック' : '重なっているトラック');
     setText(note, report ? overlapNotes[report.status] ?? overlapNotes.waiting
-      : region ? overlapNotes.waiting : '地形図で場所を選ぶと、その領域で同時に鳴るトラックが表示されます。');
+      : region ? overlapNotes.waiting : '帯域名かマーカーを選んでください。');
     count.hidden = !report || !report.connected;
     if (!count.hidden) setText(count, report.synced + '/' + report.connected + ' 同期');
     renderTrackRows(report?.tracks ?? [], report?.status === 'overlap');
@@ -300,17 +291,12 @@
   function render(now) {
     const silent = clamp(frame.rms) < .002 || !frame.spatialEnergy || !frame.bandReference;
     updateTracks(silent ? [] : findRegions(), now);
-    const best = bestTrack(tracks);
-    if (!followed?.present || !followed.established || (best && best.impact > followed.impact + .06)) followed = best;
-    const active = pinned ?? followed;
-    setPressed(follow, !pinned);
-    id('idle').hidden = !silent;
     setText(id('chord'), !silent && frame.chord?.confidence >= .20 ? frame.chord.name : '—');
     setText(id('sensitivity-value'), Number(sensitivity.value).toFixed(2) + '×');
-    bandButtons.forEach((button, index) => setPressed(button, !silent && active?.band === index));
-    renderMarkers(now, active, silent);
-    renderReadout(active, silent, now);
-    renderOverlap(active);
+    bandButtons.forEach((button, index) => setPressed(button, selection?.band === index));
+    renderMarkers(now, selection, silent);
+    renderReadout(selection, silent, now);
+    renderOverlap(selection);
     height.forEach((row, band) => {
       row.forEach((value, lane) => {
         const target = silent ? 0 : clamp(frame.spatialEnergy[band][lane]);
@@ -320,7 +306,6 @@
     paint(height, accents);
   }
 
-  follow.addEventListener('click', () => { pinned = null; });
   demoToggle.addEventListener('click', () => {
     paused = !paused;
     setPressed(demoToggle, paused);
